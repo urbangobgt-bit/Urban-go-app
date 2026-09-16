@@ -1,6 +1,6 @@
 import { useI18n } from './i18nContext';
 import { useAuth } from './context/AuthContext';
-import LanguageSwitcher from './LanguageSwitcher';
+import LanguageSelector from './components/LanguageSelector';
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { Routes, Route, useNavigate, Navigate, useLocation } from 'react-router-dom';
 import {
@@ -8,7 +8,7 @@ import {
   Send, Moon, Sun, Construction, Share2, ArrowRight, ArrowLeft, Briefcase, ExternalLink,
   MessageSquare, Bookmark, MapPin, Mail, Search, ShieldCheck,
   Download, FileText, Leaf, TrendingUp, Calendar, DollarSign, Eye, Clock, BarChart3, ChevronDown,
-  Settings, CreditCard
+  Settings, CreditCard, Menu
 } from 'lucide-react';
 import { MapContainer, TileLayer, Marker, Polyline, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
@@ -18,6 +18,20 @@ import InteractiveMap from './components/InteractiveMap';
 import Landing3D from './Landing3D';
 import SaldoCard from './components/SaldoCard';
 import SettingsModal from './components/SettingsModal';
+import MetroEntranceAnimation from './components/MetroEntranceAnimation';
+import AccessibilityMenu from './components/AccessibilityMenu';
+import PortalEmpleoModal from './components/PortalEmpleoModal';
+import { getMetroBotResponse } from './utils/metroBotEngine';
+import IndicadoresAvanceL1MB from './components/IndicadoresAvanceL1MB';
+import FeedNoticiasInstitucionales from './components/FeedNoticiasInstitucionales';
+import ModuloTransparenciaDoc from './components/ModuloTransparenciaDoc';
+import { INDICADORES_L1MB, NOTICIAS_INSTITUCIONALES, DOCUMENTOS_OFICIALES } from './data/metroOfficialData';
+import MetroBotAvatar from './components/MetroBotAvatar';
+import NewsFeed from './components/NewsFeed';
+import RoadIncidentsModule from './components/RoadIncidentsModule';
+import CitizenImpactModule from './components/CitizenImpactModule';
+import ProfileAvatarSelector, { RenderUserAvatar } from './components/ProfileAvatarSelector';
+import ProjectStatus from './components/ProjectStatus';
 
 // Fix Leaflet icons
 delete L.Icon.Default.prototype._getIconUrl;
@@ -32,8 +46,8 @@ const GLOBAL_CSS = `
   * { font-family: 'Inter', sans-serif; box-sizing: border-box; }
   .no-scroll::-webkit-scrollbar { display: none; }
 
-  @keyframes trainMove { 0% { transform: translateX(-150%) } 100% { transform: translateX(250%) } }
-  .animate-train { animation: trainMove 2.5s cubic-bezier(0.65, 0, 0.35, 1) forwards; }
+  @keyframes trainMove { 0% { transform: translate3d(-150%, 0, 0); } 100% { transform: translate3d(250%, 0, 0); } }
+  .animate-train { will-change: transform; animation: trainMove 1.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
 
   @keyframes float { 0%, 100% { transform: translateY(0) } 50% { transform: translateY(-8px) } }
   .animate-float { animation: float 3s ease-in-out infinite; }
@@ -241,57 +255,7 @@ const BOT_ANSWERS = {
 };
 
 const callMetroAI = async (prompt, lang, t) => {
-  const low = prompt.toLowerCase();
-  const lCode = (lang || 'ES').toUpperCase();
-  const langKey = lCode === 'ZH' ? 'ZH' : lCode === 'PT' ? 'PT' : lCode === 'EN' ? 'EN' : 'ES';
-  
-  // 1. Estaciones específicas
-  const st = STATIONS.find(s => 
-    low.includes(s.name.toLowerCase()) || 
-    low.includes(s.code.toLowerCase()) || 
-    (low.includes('calle 72') && s.code === 'E16') || 
-    (low.includes('bosa') && s.code === 'E1')
-  );
-  if (st) {
-    const progressLabel = t('dash_avance') || 'Avance:';
-    const statusLabel = st.status;
-    return `📍 **${st.name}**\n\n- 📌 ${t('settings_localidad') || 'Localidad'}: ${st.loc}\n- 🏗️ ${t('sidebar_estado') || 'Estado'}: **${statusLabel}**\n- 📊 ${progressLabel} **${st.progress}**\n\n${st.desc}\n\n${t('bot_sug_estaciones') ? '🗺️' : '🗺️'}`;
-  }
-
-  // 2. Noticias
-  if (low.includes('noticia') || low.includes('novedad') || low.includes('último') || low.includes('hoy') || low.includes('news') || low.includes('today') || low.includes('notícia') || low.includes('hoje')) {
-    const breaking = NEWS.find(n => n.type === 'breaking');
-    if (breaking) {
-      return `📰 **${t('ultima_hora') || 'Última hora'}:**\n\n**"${breaking.title}"**\n\n${breaking.desc}\n\n📅 ${breaking.date} · ${t('fecha_publicacion') || 'Fuente'}: ${breaking.source}`;
-    }
-  }
-
-  // 3. Saludo
-  if (low.includes('hola') || low.includes('hello') || low.includes('olá') || low.includes('ola') || low.includes('你好') || low.includes('hi') || low.includes('hey') || low.includes('saludos') || low.includes('bom dia') || low.includes('boa tarde')) {
-    return t('bot_welcome');
-  }
-
-  // 4. Fallback matches mapped to BOT_ANSWERS key
-  const matchMap = [
-    { keys: ['avance', 'progreso', 'porcentaje', 'cuánto', 'progress', 'percentage', 'progresso', 'porcentagem', '进度', '百分比'], id: 'avance' },
-    { keys: ['tren', 'prueba', 'rodaje', 'circula', 'vagón', 'train', 'test', 'wagon', 'trem', 'vagão', '列车', '测试', '车厢'], id: 'tren' },
-    { keys: ['estación', 'estaciones', 'cuántas', 'línea', 'ruta', 'recorrido', 'station', 'stations', 'line', 'route', 'estação', 'estações', 'linha', '车站', '路线'], id: 'estaciones' },
-    { keys: ['calle 72', 'intercambiador', '72'], id: 'calle72' },
-    { keys: ['apertura', 'inauguración', 'cuándo', 'abre', '2028', 'opening', 'when', 'open', 'inauguração', 'quando', '开通', '时间'], id: 'apertura' },
-    { keys: ['empleo', 'trabajo', 'vacante', 'cargo', 'aplicar', 'job', 'jobs', 'vacancy', 'apply', 'work', 'emprego', 'trabalho', 'vaga', 'candidatar', '就业', '工作', '岗位', '申请'], id: 'empleo' },
-    { keys: ['caracas', 'cierre', 'vial', 'desvío', 'tráfico', 'closure', 'detour', 'traffic', 'fechamento', 'desvio', 'tráfego', '加拉加斯', '封闭', '绕行', '交通'], id: 'caracas' },
-    { keys: ['horario', 'hora', 'servicio', 'funciona', 'abierto', 'schedule', 'hours', 'time', 'service', 'funcionamento', '运营时间', '时间'], id: 'horario' },
-    { keys: ['cbtc', 'conductor', 'tecnología', 'automático', 'automatizado', 'goa4', 'driverless', 'technology', 'automatic', 'tecnologia', '无驾驶员', '自动驾驶', '技术'], id: 'cbtc' },
-    { keys: ['capacidad', 'pasajeros', 'cuántos', 'personas', 'capacity', 'passengers', 'people', 'capacidade', 'passageiros', 'pessoas', '容量', '载客量', '人数'], id: 'capacidad' },
-    { keys: ['costo', 'precio', 'presupuesto', 'inversión', 'billones', 'cost', 'price', 'budget', 'investment', 'billions', 'preço', 'investimento', 'bilhões', '成本', '造价', '预算', '投资'], id: 'costo' },
-  ];
-
-  const matched = matchMap.find(m => m.keys.some(k => low.includes(k)));
-  if (matched && BOT_ANSWERS[langKey]?.[matched.id]) {
-    return BOT_ANSWERS[langKey][matched.id];
-  }
-
-  return BOT_ANSWERS[langKey]?.fallback || BOT_ANSWERS['ES'].fallback;
+  return await getMetroBotResponse(prompt, lang, t);
 };
 
 const NOTIF_ITEMS = [
@@ -357,15 +321,81 @@ export default function App() {
   const location = useLocation();
   const view = location.pathname;
   
-  const [user, setUser] = useState(null);
+  const [user, setUser] = useState(() => {
+    try {
+      const saved = localStorage.getItem('urbanGoUser');
+      return saved ? JSON.parse(saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [isGuest, setIsGuest] = useState(() => {
+    return localStorage.getItem('urbango_is_guest') === 'true';
+  });
+  const [showEntranceAnim, setShowEntranceAnim] = useState(false);
+  const [isLargeText, setIsLargeText] = useState(() => {
+    return localStorage.getItem('urbango_large_text') === 'true';
+  });
+  const [isHighContrast, setIsHighContrast] = useState(() => {
+    return localStorage.getItem('urbango_high_contrast') === 'true';
+  });
 
-  // Sync user profile when auth resolves, but do NOT force a redirect away from the Landing Page.
-  // The Landing Page (/) should always be shown initially.
+  // Sync user profile and configuracion when auth resolves from Supabase profiles table
   useEffect(() => {
     if (!authLoading && isAuthenticated && userProfile) {
       setUser(userProfile);
+      setIsGuest(false);
+      localStorage.removeItem('urbango_is_guest');
+      if (userProfile.configuracion?.large_text !== undefined) {
+        setIsLargeText(Boolean(userProfile.configuracion.large_text));
+      }
+      if (userProfile.configuracion?.high_contrast !== undefined) {
+        setIsHighContrast(Boolean(userProfile.configuracion.high_contrast));
+      }
     }
   }, [authLoading, isAuthenticated, userProfile]);
+
+  // Guest login handler
+  const handleEnterGuest = () => {
+    if (isAuthenticated) {
+      navigate('/app');
+      return;
+    }
+    const guestUser = {
+      id: 'guest',
+      name: 'Ciudadano Invitado',
+      email: 'invitado@urbango.gov.co',
+      avatar: '👤',
+      localidad: 'Bogotá D.C.',
+      transporte: 'Metro / SITP',
+      isGuest: true,
+      saldo: 24500,
+      estaciones_favoritas: ['Portal Américas', 'Calle 72', 'Av. Primero de Mayo']
+    };
+    setUser(guestUser);
+    setIsGuest(true);
+    localStorage.setItem('urbango_is_guest', 'true');
+    localStorage.setItem('urbanGoUser', JSON.stringify(guestUser));
+    setShowEntranceAnim(true);
+  };
+
+  // Auth Guard: Keep the 3D Landing Page (/) public and accessible as the primary showcase.
+  // Both authenticated users and guests have access to /app.
+  useEffect(() => {
+    if (authLoading) return;
+
+    const hasAccess = isAuthenticated || isGuest;
+
+    // If an unauthenticated user without guest access tries to enter /app directly, send them to /login
+    if (!hasAccess && view.startsWith('/app')) {
+      navigate('/login', { replace: true });
+    }
+
+    // If an authenticated user enters /login or /register, redirect to /app (unless entrance animation is running)
+    if (isAuthenticated && (view === '/login' || view === '/register') && !showEntranceAnim) {
+      navigate('/app', { replace: true });
+    }
+  }, [authLoading, isAuthenticated, isGuest, view, navigate, showEntranceAnim]);
   const [dark, setDark] = useState(() => {
     if (typeof window !== 'undefined') {
       const isDark = localStorage.getItem('urbanGoTheme') === 'dark';
@@ -387,17 +417,61 @@ export default function App() {
   // Premium Header States
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotifOpen, setIsNotifOpen] = useState(false);
+  const [isFabOpen, setIsFabOpen] = useState(false);
   const [isReportModalOpen, setIsReportModalOpen] = useState(false);
   const [scrollToJob, setScrollToJob] = useState(false);
   const [notifLocalidad, setNotifLocalidad] = useState('Todas');
   const [readNotifs, setReadNotifs] = useState(new Set());
+  const [notifList, setNotifList] = useState(NOTIF_ITEMS);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
 
+  // Rich Incident Report States
+  const [incidentType, setIncidentType] = useState('cierre');
+  const [incidentLocalidad, setIncidentLocalidad] = useState('Kennedy');
+  const [incidentAddress, setIncidentAddress] = useState('');
+  const [incidentSeverity, setIncidentSeverity] = useState('moderado');
+  const [incidentDesc, setIncidentDesc] = useState('');
+  const [incidentPhoto, setIncidentPhoto] = useState(null); // { url, name, size }
+  const [isDraggingPhoto, setIsDraggingPhoto] = useState(false);
+  const [previewImageModal, setPreviewImageModal] = useState(null);
+  const [isSubmittingIncident, setIsSubmittingIncident] = useState(false);
+  const fileInputRef = useRef(null);
+
+  const handlePhotoUpload = (file) => {
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      showToast('Por favor selecciona un archivo de imagen válido (JPG, PNG, WebP).');
+      return;
+    }
+    if (file.size > 15 * 1024 * 1024) {
+      showToast('La imagen es demasiado pesada (máximo 15MB).');
+      return;
+    }
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      const formattedSize = file.size > 1024 * 1024 
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.round(file.size / 1024)} KB`;
+
+      setIncidentPhoto({
+        url: event.target.result,
+        name: file.name,
+        size: formattedSize
+      });
+      showToast('📸 Foto adjuntada con éxito');
+    };
+    reader.onerror = () => {
+      showToast('Error al procesar la imagen seleccionada.');
+    };
+    reader.readAsDataURL(file);
+  };
+
   useEffect(() => {
     if (view === '/splash') {
-      const t = setTimeout(() => navigate('/app'), 2500); // Wait for the train animation to finish
+      const t = setTimeout(() => navigate('/app'), 1100); // Optimized swift transition
       return () => clearTimeout(t);
     }
   }, [view, navigate]);
@@ -519,6 +593,127 @@ export default function App() {
     if (item.targetSection) setCurrentTab(item.targetSection);
   };
 
+  const handleSubmitIncident = (e) => {
+    e.preventDefault();
+    if (!incidentAddress.trim() && !incidentDesc.trim()) {
+      showToast('Por favor ingresa la ubicación o descripción.');
+      return;
+    }
+
+    setIsSubmittingIncident(true);
+    setTimeout(() => {
+      setIsSubmittingIncident(false);
+      const radId = `${Math.floor(1000 + Math.random() * 9000)}`;
+      const radicado = `INC-2026-${radId}`;
+      const typeLabels = {
+        cierre: '🚧 Cierre vial / Desvío no programado',
+        hueco: '⚠️ Daño en calzada / Bache peligroso',
+        accidente: '💥 Accidente / Choque vehicular',
+        semaforo: '🚦 Falla de semáforos',
+        obra: '🏗️ Obra sin señalización',
+        inundacion: '🌧️ Encharcamiento / Inundación'
+      };
+
+      const newNotif = {
+        id: Date.now(),
+        type: 'alerta-vial',
+        localidad: incidentLocalidad,
+        targetSection: 'estado',
+        badge: `REPORTE CIUDADANO #${radicado}`,
+        badgeBg: 'bg-[#B30000] text-white',
+        colorClass: 'bg-[#B30000]',
+        cardBg: dark ? 'bg-red-950/30 border-red-800/60' : 'bg-red-50 border-red-200',
+        text: `${typeLabels[incidentType] || 'Incidencia Vial'}: ${incidentAddress || incidentLocalidad}`,
+        extra: incidentDesc ? (incidentDesc.length > 80 ? incidentDesc.substring(0, 80) + '...' : incidentDesc) : 'Alerta radicada en la red distrital de movilidad.',
+        fullDesc: incidentDesc || '',
+        address: incidentAddress || incidentLocalidad,
+        severity: incidentSeverity,
+        radicado: radicado,
+        photo: incidentPhoto?.url || null,
+        photoName: incidentPhoto?.name || null,
+        photoSize: incidentPhoto?.size || null,
+        time: 'Hace un momento'
+      };
+
+      // ── Mapear al modelo oficial de Estado de Obra (ProjectStatus) ──
+      const categoryMap = {
+        cierre: 'Cierres Viales',
+        hueco: 'Paso Restringido',
+        accidente: 'Desvíos de Tráfico',
+        semaforo: 'Falla Semafórica',
+        obra: 'Obras de Redes',
+        inundacion: 'Paso Restringido'
+      };
+      const sevMap = {
+        leve: 'Informativo',
+        moderado: 'Moderado',
+        grave: 'Crítico'
+      };
+
+      const finalLocation = incidentAddress.trim()
+        ? `${incidentAddress.trim()} (${incidentLocalidad})`
+        : `Corredor Metro · Localidad ${incidentLocalidad}`;
+
+      const newIncidentObj = {
+        id: `inc-${Date.now()}`,
+        user_id: user?.id || 'citizen-global',
+        author_name: userProfile?.name || user?.name || 'Ciudadano UrbanGo',
+        location: finalLocation,
+        category: categoryMap[incidentType] || 'Cierres Viales',
+        status: 'En Verificación', // Badge institucional
+        severity: sevMap[incidentSeverity] || 'Moderado',
+        description: incidentDesc.trim() || `${typeLabels[incidentType] || 'Novedad vial'} reportada en ${finalLocation}.`,
+        photo: incidentPhoto?.url || null,
+        created_at: new Date().toISOString(),
+        votes: 1
+      };
+
+      // 1. Guardar en el almacenamiento compartido de incidencias
+      try {
+        const rawCache = localStorage.getItem('urbango_incidents_cache');
+        const list = rawCache ? JSON.parse(rawCache) : [];
+        const updatedList = [newIncidentObj, ...list];
+        localStorage.setItem('urbango_incidents_cache', JSON.stringify(updatedList));
+      } catch (err) {
+        console.warn('Error en storage de incidencias:', err);
+      }
+
+      // 2. Sincronizar en tiempo real con Supabase
+      if (!isMocking && supabase) {
+        supabase
+          .from('incidents')
+          .insert([{
+            id: newIncidentObj.id,
+            user_id: newIncidentObj.user_id,
+            location: newIncidentObj.location,
+            category: newIncidentObj.category,
+            status: newIncidentObj.status,
+            description: newIncidentObj.description,
+            created_at: newIncidentObj.created_at,
+            votes: newIncidentObj.votes
+          }])
+          .then(({ error }) => {
+            if (error) console.warn('Supabase warning:', error);
+          })
+          .catch(err => console.warn('Supabase error:', err));
+      }
+
+      // 3. Despachar evento para reactividad inmediata en ProjectStatus (Estado de Obra)
+      window.dispatchEvent(new CustomEvent('urbango:new-incident', { detail: newIncidentObj }));
+
+      // 4. Actualizar notificaciones y cerrar modal
+      setNotifList(prev => [newNotif, ...prev]);
+      setIsReportModalOpen(false);
+      setIncidentAddress('');
+      setIncidentDesc('');
+      setIncidentPhoto(null);
+
+      // 5. Redireccionar directamente a Estado de Obra y confirmar al usuario
+      setCurrentTab('estado');
+      showToast(`¡Reporte #${radicado} publicado con éxito en Estado de Obra!`);
+    }, 1100);
+  };
+
   // ── Theme-aware CSS variables injected via style tag ──
   const themeVars = dark
     ? `
@@ -551,11 +746,75 @@ export default function App() {
     `;
 
   return (
-    <div className="flex flex-col min-h-screen w-full bg-zinc-50 dark:bg-zinc-950"
-      style={{ background: dark ? '#09090b' : '#f4f4f5' }}>
+    <div className={`flex flex-col min-h-screen w-full transition-colors duration-300 ${view === '/' ? 'bg-black text-white' : isHighContrast ? 'bg-black text-white' : dark ? 'bg-zinc-950' : 'bg-zinc-50'}`}
+      style={{ background: view === '/' || isHighContrast ? '#000000' : dark ? '#09090b' : '#f4f4f5' }}>
       <style>{GLOBAL_CSS}</style>
       <style>{themeVars}</style>
-      <div className={`relative w-full transition-colors duration-500 flex flex-col ${view === '/' ? '' : 'h-screen overflow-hidden'} ${dark ? 'bg-zinc-950 text-zinc-100' : 'bg-zinc-50 text-zinc-900'}`}>
+      {isLargeText && (
+        <style>{`
+          html, body, #root {
+            font-size: 115% !important;
+          }
+        `}</style>
+      )}
+      {isHighContrast && (
+        <style>{`
+          body, #root, .high-contrast-root {
+            background-color: #000000 !important;
+            color: #FFFFFF !important;
+          }
+          .high-contrast-root div,
+          .high-contrast-root section,
+          .high-contrast-root main,
+          .high-contrast-root header,
+          .high-contrast-root footer,
+          .high-contrast-root aside,
+          .high-contrast-root nav,
+          .high-contrast-root ul,
+          .high-contrast-root li {
+            border-color: #FFD600 !important;
+          }
+          .high-contrast-root h1,
+          .high-contrast-root h2,
+          .high-contrast-root h3,
+          .high-contrast-root h4,
+          .high-contrast-root h5,
+          .high-contrast-root h6,
+          .high-contrast-root .font-black {
+            color: #FFD600 !important;
+          }
+          .high-contrast-root p,
+          .high-contrast-root span,
+          .high-contrast-root label {
+            color: #FFFFFF !important;
+          }
+          .high-contrast-root button {
+            border-color: #FFD600 !important;
+          }
+          .high-contrast-root a {
+            color: #FFD600 !important;
+          }
+          .high-contrast-root input,
+          .high-contrast-root select,
+          .high-contrast-root textarea {
+            background-color: #000000 !important;
+            color: #FFFFFF !important;
+            border-color: #FFD600 !important;
+          }
+        `}</style>
+      )}
+      <div className={`relative w-full transition-colors duration-500 flex flex-col ${view === '/' ? '' : 'h-screen overflow-hidden'} ${isHighContrast ? 'high-contrast-root bg-black text-white' : dark ? 'bg-zinc-950 text-zinc-100' : 'bg-zinc-50 text-zinc-900'}`}>
+
+        {/* Metro de Bogotá Entrance Animation (3.5s crossing train immediately after successful login) */}
+        {showEntranceAnim && (
+          <MetroEntranceAnimation
+            userName={user?.name || userProfile?.name || 'Ciudadano'}
+            onComplete={() => {
+              setShowEntranceAnim(false);
+              navigate('/app');
+            }}
+          />
+        )}
 
         {/* Auth loading screen — prevents black screen while session is being verified */}
         {authLoading && (
@@ -568,10 +827,42 @@ export default function App() {
           </div>
         )}
 
-        {!authLoading && view === '/splash' && <SplashScreen />}
-        {!authLoading && view === '/' && <Landing3D onEnter={() => { setUser({ name: 'Ciudadano', avatar: '👤' }); navigate('/splash'); }} onLogin={() => navigate('/login')} onRegister={() => navigate('/register')} />}
-        {!authLoading && view === '/login' && <AuthScreen type="login" onBack={() => navigate('/')} onSuccess={u => { setUser(u); navigate('/app'); }} dark={dark} />}
-        {!authLoading && view === '/register' && <AuthScreen type="register" onBack={() => navigate('/')} onSuccess={u => { setUser(u); navigate('/app'); }} dark={dark} />}
+        {!authLoading && view === '/splash' && <SplashScreen onSkip={() => navigate('/app')} />}
+        {!authLoading && view === '/' && (
+          <Landing3D
+            onEnter={handleEnterGuest}
+            onLogin={() => navigate('/login')}
+            onRegister={() => navigate('/register')}
+          />
+        )}
+        {!authLoading && view === '/login' && (
+          <AuthScreen
+            type="login"
+            onBack={() => navigate('/')}
+            onGuest={handleEnterGuest}
+            onSuccess={u => {
+              setUser(u);
+              setIsGuest(false);
+              localStorage.removeItem('urbango_is_guest');
+              setShowEntranceAnim(true);
+            }}
+            dark={dark}
+          />
+        )}
+        {!authLoading && view === '/register' && (
+          <AuthScreen
+            type="register"
+            onBack={() => navigate('/')}
+            onGuest={handleEnterGuest}
+            onSuccess={u => {
+              setUser(u);
+              setIsGuest(false);
+              localStorage.removeItem('urbango_is_guest');
+              setShowEntranceAnim(true);
+            }}
+            dark={dark}
+          />
+        )}
 
         {view.startsWith('/app') && (
           <div className="flex-1 flex flex-col h-full animate-fade-in-smooth">
@@ -584,8 +875,8 @@ export default function App() {
 
             {/* HEADER PREMIUM GLOBAL */}
             <div className={`absolute top-0 left-0 right-0 z-[100] backdrop-blur-xl border-b flex justify-center shadow-sm transition-colors duration-300 ${dark ? 'bg-zinc-950/92 border-zinc-800' : 'bg-white/92 border-zinc-200'}`}>
-              <div className="w-full max-w-full px-6 pt-6 pb-4 flex justify-between items-center">
-                <div className="flex items-center gap-3">
+              <div className="w-full max-w-full overflow-visible px-3 sm:px-6 pt-3 sm:pt-4 pb-3 flex justify-between items-center">
+                <div className="flex items-center gap-2 sm:gap-3 shrink-0">
                   {currentTab !== 'dashboard' ? (
                     <button 
                       onClick={() => {
@@ -594,9 +885,9 @@ export default function App() {
                         setIsSearchOpen(false);
                       }}
                       title={t('dash_volver')}
-                      className={`w-10 h-10 rounded-full flex items-center justify-center text-lg shadow-md transition-all duration-300 hover:scale-110 active:scale-90 cursor-pointer hover:shadow-lg focus:outline-none relative overflow-hidden group ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900'}`}
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center text-base sm:text-lg shadow-md transition-all duration-300 hover:scale-110 active:scale-90 cursor-pointer hover:shadow-lg focus:outline-none relative overflow-hidden group ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900'}`}
                     >
-                      <ArrowLeft size={20} />
+                      <ArrowLeft size={18} />
                     </button>
                   ) : (
                     <button 
@@ -606,20 +897,22 @@ export default function App() {
                         setIsSearchOpen(false);
                       }}
                       title={t('dash_perfil')}
-                      className={`w-10 h-10 rounded-full border-[2px] border-[#B30000] flex items-center justify-center text-lg shadow-md transition-all duration-300 hover:scale-110 active:scale-90 cursor-pointer hover:shadow-lg focus:outline-none relative overflow-hidden group ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}
+                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full border-[2px] border-[#B30000] flex items-center justify-center text-base sm:text-lg shadow-md transition-all duration-300 hover:scale-110 active:scale-90 cursor-pointer hover:shadow-lg focus:outline-none relative overflow-hidden group ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}
                     >
                       <div className="absolute inset-0 bg-black/10 dark:bg-white/10 opacity-0 group-hover:opacity-100 transition-opacity" />
-                      <span className="relative z-10">{user?.avatar || '👤'}</span>
+                      <div className="relative z-10">
+                        <RenderUserAvatar avatar={user?.avatar} size={28} />
+                      </div>
                     </button>
                   )}
                   <div>
-                    <h1 className={`text-xl font-black italic tracking-tighter leading-none ${dark ? 'text-white' : 'text-zinc-900'}`}>Metro<span className="text-[#B30000]">BOG</span></h1>
-                    <p className={`font-bold mt-0.5 uppercase tracking-widest text-[8px] ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{
+                    <h1 className={`text-lg sm:text-xl font-black italic tracking-tighter leading-none ${dark ? 'text-white' : 'text-zinc-900'}`}>Metro<span className="text-[#B30000]">BOG</span></h1>
+                    <p className={`font-bold mt-0.5 uppercase tracking-widest text-[8px] truncate max-w-[120px] sm:max-w-none ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{
   t('dash_hola').replace('{name}', user?.name || 'Ciudadano')
 }</p>
                   </div>
                 </div>
-                <div className="flex gap-2 relative">
+                <div className="flex items-center gap-1 sm:gap-2 relative shrink-0">
                   {/* ── MICRO-INDICADOR OPERACIONAL ── */}
                   <div className={`hidden lg:flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[9px] font-black uppercase tracking-widest mr-1 ${
                     dark ? 'bg-zinc-900 border-zinc-700 text-zinc-400' : 'bg-zinc-50 border-zinc-200 text-zinc-500'
@@ -629,23 +922,30 @@ export default function App() {
                     <span className={`mx-1 ${dark ? 'text-zinc-700' : 'text-zinc-300'}`}>·</span>
                     <span>{t('dash_avance')} <strong className="text-[#B30000]">77.53%</strong></span>
                   </div>
-                  <LanguageSwitcher variant="capsule" direction="down" />
-                  <button onClick={() => setIsSearchOpen(true)} className={`w-10 h-10 flex items-center justify-center rounded-full transition-all shadow-sm ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}><Search size={18} /></button>
-                  <button onClick={() => setIsNotifOpen(!isNotifOpen)} className={`w-10 h-10 flex items-center justify-center rounded-full transition-all shadow-sm relative ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}>
-                    <Bell size={18} />
-                    {NOTIF_ITEMS.filter(n => !readNotifs.has(n.id)).length > 0 && (
+                  <LanguageSelector variant="capsule" direction="down" dark={dark} />
+                  <AccessibilityMenu
+                    isLargeText={isLargeText}
+                    setIsLargeText={setIsLargeText}
+                    isHighContrast={isHighContrast}
+                    setIsHighContrast={setIsHighContrast}
+                    dark={dark}
+                  />
+                  <button onClick={() => setIsSearchOpen(true)} className={`w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full transition-all shadow-sm ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}><Search size={17} /></button>
+                  <button onClick={() => setIsNotifOpen(!isNotifOpen)} className={`w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full transition-all shadow-sm relative ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}>
+                    <Bell size={17} />
+                    {notifList.filter(n => !readNotifs.has(n.id)).length > 0 && (
                       <span className={`absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] bg-[#B30000] text-white text-[9px] font-black rounded-full flex items-center justify-center border-2 animate-pulse badge-glow ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
-                        {NOTIF_ITEMS.filter(n => !readNotifs.has(n.id)).length}
+                        {notifList.filter(n => !readNotifs.has(n.id)).length}
                       </span>
                     )}
                   </button>
-                  <button onClick={() => setIsSettingsOpen(true)} className={`w-10 h-10 flex items-center justify-center rounded-full transition-all shadow-sm ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}><Settings size={18} /></button>
+                  <button onClick={() => setIsSettingsOpen(true)} className={`w-9 h-9 sm:w-10 sm:h-10 flex items-center justify-center rounded-full transition-all shadow-sm ${dark ? 'bg-zinc-800 text-zinc-300 hover:text-white hover:bg-zinc-700' : 'bg-zinc-100 text-zinc-700 hover:text-zinc-900 hover:bg-zinc-200'}`}><Settings size={17} /></button>
 
-                  {/* ── CENTRO DE ALERTAS DE MOVILIDAD (Popover) ── */}
+                  {/* ── CENTRO DE ALERTAS DE MOVILIDAD (Popover centrado y adaptable) ── */}
                   {isNotifOpen && (
-                    <div className={`absolute top-14 right-0 w-96 rounded-3xl shadow-2xl border z-[150] popup-in overflow-hidden ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+                    <div className={`fixed sm:absolute top-16 sm:top-14 inset-x-0 sm:inset-x-auto sm:right-0 w-[92vw] sm:w-96 max-w-md mx-auto sm:mx-0 rounded-3xl shadow-2xl border z-[350] popup-in overflow-hidden ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
                       {/* Cabecera del panel */}
-                      <div className={`px-5 py-4 border-b flex flex-col gap-2 ${dark ? 'bg-zinc-950/70 border-zinc-800' : 'bg-zinc-50/90 border-zinc-100'}`}>
+                      <div className={`px-4 sm:px-5 py-3.5 border-b flex flex-col gap-2 ${dark ? 'bg-zinc-950/80 border-zinc-800' : 'bg-zinc-50/90 border-zinc-100'}`}>
                         <div className="flex items-center justify-between">
                           <div>
                             <h3 className={`font-black text-sm tracking-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('centro_alertas')}</h3>
@@ -661,7 +961,7 @@ export default function App() {
                         </div>
 
                         {/* Filtros de localidad rápidos */}
-                        <div className="flex flex-wrap gap-1 mt-1">
+                        <div className="flex flex-wrap gap-1 mt-0.5">
                           {[t('todas'), 'Bosa/Kennedy', 'Caracas/Chapinero', 'Teusaquillo'].map(loc => (
                             <button
                               key={loc}
@@ -681,26 +981,26 @@ export default function App() {
                       </div>
 
                       {/* Notificaciones categorizadas filtradas */}
-                      <div className="p-3 space-y-2.5 max-h-80 overflow-y-auto no-scroll">
-                        {NOTIF_ITEMS.filter(n => notifLocalidad === t('todas') || n.localidad === 'Todas' || n.localidad === notifLocalidad).length === 0 ? (
+                      <div className="p-3 space-y-2.5 max-h-[60vh] sm:max-h-80 overflow-y-auto no-scroll">
+                        {notifList.filter(n => notifLocalidad === t('todas') || n.localidad === 'Todas' || n.localidad === notifLocalidad).length === 0 ? (
                           <div className={`p-8 text-center text-xs font-bold ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>
                             {t('no_alertas')}
                           </div>
                         ) : (
-                          NOTIF_ITEMS.filter(n => notifLocalidad === t('todas') || n.localidad === 'Todas' || n.localidad === notifLocalidad).map(item => {
+                          notifList.filter(n => notifLocalidad === t('todas') || n.localidad === 'Todas' || n.localidad === notifLocalidad).map(item => {
                             const isRead = readNotifs.has(item.id);
                             return (
                               <button
                                 key={item.id}
                                 onClick={() => handleNotifClick(item)}
-                                className={`w-full text-left p-3.5 rounded-2xl border flex gap-3 items-start transition-all active:scale-[0.98] ${item.cardBg} ${isRead ? 'opacity-60' : ''}`}
+                                className={`w-full text-left p-3 rounded-2xl border flex gap-3 items-start transition-all active:scale-[0.98] ${item.cardBg} ${isRead ? 'opacity-60' : ''}`}
                               >
                                 <div className={`w-8 h-8 rounded-xl flex-shrink-0 flex items-center justify-center ${item.colorClass} shadow-md relative`}>
-                                  <AlertTriangle size={15} className="text-white" />
+                                  <AlertTriangle size={14} className="text-white" />
                                   {!isRead && <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-white rounded-full border-2 border-[#B30000]" />}
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 mb-1 justify-between">
+                                  <div className="flex items-center gap-2 mb-0.5 justify-between">
                                     <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-md badge-glow ${item.badgeBg}`}>
                                       {item.badge}
                                     </span>
@@ -708,10 +1008,27 @@ export default function App() {
                                   </div>
                                   <p className={`text-xs font-bold leading-snug ${dark ? 'text-zinc-200' : 'text-zinc-800'}`}>{item.text}</p>
                                   {item.extra && (
-                                    <p className={`text-[10px] font-medium mt-1 ${dark ? 'text-zinc-500' : 'text-zinc-500'}`}>{item.extra}</p>
+                                    <p className={`text-[10px] font-medium mt-0.5 ${dark ? 'text-zinc-500' : 'text-zinc-500'}`}>{item.extra}</p>
+                                  )}
+                                  {item.photo && (
+                                    <div 
+                                      className="mt-2 relative rounded-xl overflow-hidden border border-zinc-500/20 max-h-28 bg-black/20 group cursor-pointer"
+                                      onClick={(e) => { e.stopPropagation(); setPreviewImageModal(item.photo); }}
+                                    >
+                                      <img 
+                                        src={item.photo} 
+                                        alt="Evidencia fotográfica" 
+                                        className="w-full h-24 object-cover group-hover:scale-105 transition-transform" 
+                                      />
+                                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
+                                        <span className="bg-black/80 text-white text-[9px] font-bold px-2 py-1 rounded-full backdrop-blur-sm flex items-center gap-1">
+                                          🔍 Ampliar foto
+                                        </span>
+                                      </div>
+                                    </div>
                                   )}
                                   {item.targetSection && !isRead && (
-                                    <p className="text-[9px] font-black uppercase tracking-widest mt-1.5 text-[#B30000]">
+                                    <p className="text-[9px] font-black uppercase tracking-widest mt-1 text-[#B30000]">
                                       Toca para ver →
                                     </p>
                                   )}
@@ -722,9 +1039,15 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* Footer del panel */}
-                      <div className={`px-4 py-3 border-t flex items-center justify-between ${dark ? 'border-zinc-800 bg-zinc-950/60' : 'border-zinc-100 bg-zinc-50/80'}`}>
-                        <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-600' : 'text-zinc-400'}`}>{t('emb_oficial')}</span>
+                      {/* Footer del panel con botón de Reporte Rápido */}
+                      <div className={`px-4 py-3 border-t flex items-center justify-between gap-2 ${dark ? 'border-zinc-800 bg-zinc-950/80' : 'border-zinc-100 bg-zinc-50/90'}`}>
+                        <button 
+                          onClick={() => { setIsReportModalOpen(true); setIsNotifOpen(false); }}
+                          className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-red-600/20 text-[#B30000] border border-red-500/30 text-[9px] font-black uppercase tracking-wider hover:bg-[#B30000] hover:text-white transition-all active:scale-95"
+                        >
+                          <AlertTriangle size={12} />
+                          <span>Reportar Incidencia</span>
+                        </button>
                         <button onClick={() => { setIsNotifOpen(false); setCurrentTab('estado'); }} className="text-[9px] font-black uppercase tracking-widest text-[#B30000] hover:underline">{t('ver_todo')}</button>
                       </div>
                     </div>
@@ -735,27 +1058,27 @@ export default function App() {
 
             {/* Modal Buscador */}
             {isSearchOpen && (
-              <div className="absolute inset-0 z-[200] bg-zinc-900/70 backdrop-blur-md flex items-start justify-center pt-32">
-                <div className={`w-[90%] rounded-[2rem] p-5 shadow-2xl border popup-in ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
-                  <div className="flex justify-between items-center mb-4 px-2">
-                    <h3 className={`font-black text-xl italic ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('buscador_title')}</h3>
-                    <button onClick={() => setIsSearchOpen(false)} className={dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}><X size={24} /></button>
+              <div className="fixed inset-0 z-[300] bg-zinc-950/80 backdrop-blur-md flex items-start justify-center pt-16 sm:pt-24 px-3 pb-24 sm:pb-6">
+                <div className={`w-full max-w-lg rounded-[2rem] p-4 sm:p-5 shadow-2xl border popup-in ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+                  <div className="flex justify-between items-center mb-4 px-1 sm:px-2">
+                    <h3 className={`font-black text-lg sm:text-xl italic ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('buscador_title')}</h3>
+                    <button onClick={() => setIsSearchOpen(false)} className={dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}><X size={22} /></button>
                   </div>
                   <form onSubmit={handleSearch} className="flex gap-2">
                     <input autoFocus value={searchQuery} onChange={e => { setSearchQuery(e.target.value); computeSearchResults(e.target.value); }} placeholder={t('buscar_ph_dinamico')}
-                      className={`flex-1 border rounded-2xl px-5 py-4 text-sm font-bold focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all shadow-inner placeholder-zinc-400 ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`} />
-                    <button type="submit" className="bg-[#B30000] text-white p-4 rounded-2xl active:scale-95 transition-transform shadow-md flex items-center justify-center"><Search size={22} /></button>
+                      className={`flex-1 border rounded-2xl px-4 sm:px-5 py-3 sm:py-4 text-xs sm:text-sm font-bold focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all shadow-inner placeholder-zinc-400 ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`} />
+                    <button type="submit" className="bg-[#B30000] text-white p-3 sm:p-4 rounded-2xl active:scale-95 transition-transform shadow-md flex items-center justify-center flex-shrink-0"><Search size={20} /></button>
                   </form>
                   {/* Autocomplete dropdown */}
                   {searchResults.length > 0 && (
-                    <div className={`mt-2 rounded-2xl border overflow-hidden shadow-lg popup-in ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+                    <div className={`mt-2 rounded-2xl border overflow-hidden shadow-lg popup-in max-h-60 overflow-y-auto ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
                       {searchResults.map((result, idx) => (
                         <button
                           key={result.id}
                           onClick={() => navigateToResult(result)}
-                          className={`w-full flex items-center gap-3 px-5 py-3.5 text-sm font-bold text-left transition-colors ${idx > 0 ? (dark ? 'border-t border-zinc-700' : 'border-t border-zinc-100') : ''} ${dark ? 'hover:bg-zinc-700 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'}`}
+                          className={`w-full flex items-center gap-3 px-4 sm:px-5 py-3 sm:py-3.5 text-xs sm:text-sm font-bold text-left transition-colors ${idx > 0 ? (dark ? 'border-t border-zinc-700' : 'border-t border-zinc-100') : ''} ${dark ? 'hover:bg-zinc-700 text-zinc-200' : 'hover:bg-zinc-50 text-zinc-800'}`}
                         >
-                          <span className="text-lg flex-shrink-0">{result.icon}</span>
+                          <span className="text-base sm:text-lg flex-shrink-0">{result.icon}</span>
                           <span className="flex-1 truncate">{result.label()}</span>
                           <span className={`text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-lg ${dark ? 'bg-zinc-700 text-zinc-400' : 'bg-zinc-100 text-zinc-500'}`}>→</span>
                         </button>
@@ -764,50 +1087,277 @@ export default function App() {
                   )}
                   {/* Contextual Route Assistance */}
                   {(searchQuery.toLowerCase().includes('calle 72') || searchQuery.toLowerCase().includes('caracas')) && (
-                    <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-3 animate-in fade-in zoom-in duration-300">
-                      <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={16} />
-                      <p className="text-xs text-zinc-300 leading-snug">
+                    <div className="mt-3 p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 flex items-start gap-2.5 animate-in fade-in zoom-in duration-300">
+                      <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={15} />
+                      <p className="text-xs text-zinc-300 leading-snug break-words">
                         <strong className="text-amber-500">⚠️ Alerta de Movilidad:</strong> Tramo con cierre total. Utilizar desvío por Carrera 24 o NQS.
                       </p>
                     </div>
                   )}
-                  <div className="mt-4 px-2 flex flex-wrap gap-2">
-                    <button onClick={() => setSearchQuery('Empleo')} className={`text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_empleo')}</button>
-                    <button onClick={() => setSearchQuery('Calle 72')} className={`text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_calle72')}</button>
-                    <button onClick={() => setSearchQuery('Foro')} className={`text-[10px] font-black uppercase tracking-widest px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_foro')}</button>
+                  <div className="mt-3 sm:mt-4 px-1 sm:px-2 flex flex-wrap gap-1.5 sm:gap-2">
+                    <button onClick={() => setSearchQuery('Empleo')} className={`text-[10px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_empleo')}</button>
+                    <button onClick={() => setSearchQuery('Calle 72')} className={`text-[10px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_calle72')}</button>
+                    <button onClick={() => setSearchQuery('Foro')} className={`text-[10px] font-black uppercase tracking-widest px-2.5 sm:px-3 py-1.5 rounded-lg border transition-colors ${dark ? 'text-zinc-300 bg-zinc-800 border-zinc-700 hover:bg-zinc-700' : 'text-zinc-700 bg-zinc-100 border-zinc-200 hover:bg-zinc-200'}`}>{t('btn_foro')}</button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* Modal Reporte de Incidencia */}
+            {/* ── MODAL REPORTE DE INCIDENCIA VIAL (Completo & Responsive) ── */}
             {isReportModalOpen && (
-              <div className="absolute inset-0 z-[200] bg-zinc-900/70 backdrop-blur-md flex items-center justify-center p-4">
-                <div className={`w-full max-w-md rounded-[2rem] p-6 shadow-2xl border popup-in ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+              <div className="fixed inset-0 z-[300] bg-zinc-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-4 pb-24 sm:pb-6">
+                <div className={`w-full max-w-lg rounded-[2rem] p-5 sm:p-6 shadow-2xl border popup-in max-h-[85vh] overflow-y-auto mb-2 ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
                   <div className="flex justify-between items-center mb-4">
-                    <h3 className={`font-black text-xl italic flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}>
-                      <AlertTriangle className="text-[#B30000]" /> {t("btn_report_incident", "REPORTAR INCIDENCIA VIAL")}
-                    </h3>
-                    <button onClick={() => setIsReportModalOpen(false)} className={dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}><X size={24} /></button>
+                    <div>
+                      <div className="flex items-center gap-2 mb-0.5">
+                        <span className="w-2 h-2 rounded-full bg-red-500 animate-pulse" />
+                        <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Red Distrital de Movilidad</span>
+                      </div>
+                      <h3 className={`font-black text-lg sm:text-xl italic flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}>
+                        <AlertTriangle className="text-[#B30000] flex-shrink-0" size={20} /> 
+                        <span>Reportar Incidencia Vial</span>
+                      </h3>
+                    </div>
+                    <button onClick={() => setIsReportModalOpen(false)} className={`w-8 h-8 flex items-center justify-center rounded-full transition-all ${dark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-500 hover:text-zinc-900 hover:bg-zinc-100'}`}><X size={20} /></button>
                   </div>
-                  <form onSubmit={(e) => { e.preventDefault(); setIsReportModalOpen(false); showToast('Incidencia reportada exitosamente'); }} className="space-y-4">
+
+                  <form onSubmit={handleSubmitIncident} className="space-y-4">
+                    {/* Tipo de Incidencia */}
                     <div>
-                      <label className={`block text-xs font-bold mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{t('tipo_incidencia')}</label>
-                      <select className={`w-full border rounded-xl px-4 py-2.5 text-sm font-bold focus:outline-none focus:border-[#B30000] ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}>
-                        <option>{t('opt_accidente')}</option>
-                        <option>{t('opt_varado')}</option>
-                        <option>{t('opt_obra')}</option>
-                        <option>{t('opt_semaforo')}</option>
-                      </select>
+                      <label className={`block text-[10px] font-black uppercase tracking-widest mb-2 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                        1. Tipo de Incidencia o Suceso
+                      </label>
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                        {[
+                          { id: 'cierre', label: 'Cierre Vial / Desvío', icon: '🚧' },
+                          { id: 'hueco', label: 'Bache o Calzada', icon: '⚠️' },
+                          { id: 'accidente', label: 'Accidente / Choque', icon: '💥' },
+                          { id: 'semaforo', label: 'Semáforo Apagado', icon: '🚦' },
+                          { id: 'obra', label: 'Obra / Señalización', icon: '🏗️' },
+                          { id: 'inundacion', label: 'Encharcamiento', icon: '🌧️' },
+                        ].map(item => (
+                          <button
+                            type="button"
+                            key={item.id}
+                            onClick={() => setIncidentType(item.id)}
+                            className={`p-2.5 rounded-2xl border text-left flex items-center gap-2 transition-all active:scale-95 ${
+                              incidentType === item.id
+                                ? 'bg-[#B30000] text-white border-[#B30000] shadow-md'
+                                : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
+                            }`}
+                          >
+                            <span className="text-base">{item.icon}</span>
+                            <span className="text-[10px] font-black leading-tight">{item.label}</span>
+                          </button>
+                        ))}
+                      </div>
                     </div>
+
+                    {/* Localidad y Ubicación Exacta */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className={`block text-[10px] font-black uppercase tracking-widest mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          2. Localidad
+                        </label>
+                        <select
+                          value={incidentLocalidad}
+                          onChange={e => setIncidentLocalidad(e.target.value)}
+                          className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold focus:outline-none focus:border-[#B30000] ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}
+                        >
+                          {['Bosa', 'Kennedy', 'Puente Aranda', 'Los Mártires', 'Santa Fe', 'Antonio Nariño', 'Teusaquillo', 'Chapinero', 'Barrios Unidos', 'Suba', 'Engativá', 'Fontibón', 'Usaquén'].map(loc => (
+                            <option key={loc} value={loc}>{loc}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className={`block text-[10px] font-black uppercase tracking-widest mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          3. Nivel de Afectación
+                        </label>
+                        <select
+                          value={incidentSeverity}
+                          onChange={e => setIncidentSeverity(e.target.value)}
+                          className={`w-full border rounded-xl px-3 py-2.5 text-xs font-bold focus:outline-none focus:border-[#B30000] ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}
+                        >
+                          <option value="leve">🟡 Leve (Paso lento)</option>
+                          <option value="moderado">🟠 Moderado (1 carril bloqueado)</option>
+                          <option value="grave">🔴 Grave (Bloqueo total)</option>
+                        </select>
+                      </div>
+                    </div>
+
                     <div>
-                      <label className={`block text-xs font-bold mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{t('ubicacion_desc')}</label>
-                      <textarea rows={3} placeholder={t('reportar_ph')} className={`w-full border rounded-xl px-4 py-2.5 text-sm font-bold focus:outline-none focus:border-[#B30000] ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}></textarea>
+                      <label className={`block text-[10px] font-black uppercase tracking-widest mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                        4. Dirección / Punto de Referencia
+                      </label>
+                      <input
+                        type="text"
+                        value={incidentAddress}
+                        onChange={e => setIncidentAddress(e.target.value)}
+                        placeholder="Ej. Av. Caracas con Calle 45 / Av. Villavicencio"
+                        className={`w-full border rounded-xl px-4 py-2.5 text-xs font-bold focus:outline-none focus:border-[#B30000] ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}
+                      />
                     </div>
-                    <button type="submit" className="w-full bg-[#B30000] text-white py-3 rounded-xl font-black uppercase tracking-widest text-xs active:scale-95 transition-transform shadow-md">
-                      Enviar Reporte
+
+                    <div>
+                      <label className={`block text-[10px] font-black uppercase tracking-widest mb-1 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                        5. Detalle de la Novedad
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={incidentDesc}
+                        onChange={e => setIncidentDesc(e.target.value)}
+                        placeholder="Describe qué sucedió, afectación de carriles o rutas de desvío sugeridas..."
+                        className={`w-full border rounded-xl px-4 py-2.5 text-xs font-bold focus:outline-none focus:border-[#B30000] resize-none ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`}
+                      />
+                    </div>
+
+                    {/* Adjuntar Foto Real con Drag & Drop y Cámara */}
+                    <div>
+                      <div className="flex justify-between items-center mb-1.5">
+                        <label className={`block text-[10px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                          6. Evidencia Fotográfica Real (Opcional)
+                        </label>
+                        {incidentPhoto && (
+                          <span className="text-[9px] font-bold text-emerald-500">
+                            {incidentPhoto.size}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Hidden Real File Input */}
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept="image/*"
+                        capture="environment"
+                        className="hidden"
+                        onChange={(e) => {
+                          if (e.target.files && e.target.files[0]) {
+                            handlePhotoUpload(e.target.files[0]);
+                          }
+                        }}
+                      />
+
+                      {incidentPhoto ? (
+                        <div className={`p-3 rounded-2xl border flex items-center gap-3 ${dark ? 'bg-zinc-800/90 border-zinc-700' : 'bg-zinc-100 border-zinc-300'}`}>
+                          <img
+                            src={incidentPhoto.url}
+                            alt="Vista previa evidencia"
+                            onClick={() => setPreviewImageModal(incidentPhoto.url)}
+                            className="w-14 h-14 object-cover rounded-xl border border-zinc-500/30 cursor-pointer shadow-sm hover:scale-105 transition-transform flex-shrink-0"
+                            title="Toca para ampliar imagen"
+                          />
+                          <div className="flex-1 min-w-0">
+                            <p className={`text-xs font-black truncate ${dark ? 'text-white' : 'text-zinc-900'}`}>
+                              {incidentPhoto.name}
+                            </p>
+                            <p className="text-[10px] font-bold text-emerald-500">
+                              Evidencia lista para radicar
+                            </p>
+                            <div className="flex items-center gap-2 mt-1">
+                              <button
+                                type="button"
+                                onClick={() => setPreviewImageModal(incidentPhoto.url)}
+                                className="text-[9px] font-black uppercase tracking-wider text-blue-500 hover:underline"
+                              >
+                                Ver Completa
+                              </button>
+                              <span className="text-zinc-500 text-[9px]">·</span>
+                              <button
+                                type="button"
+                                onClick={() => fileInputRef.current?.click()}
+                                className="text-[9px] font-black uppercase tracking-wider text-amber-500 hover:underline"
+                              >
+                                Cambiar
+                              </button>
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setIncidentPhoto(null)}
+                            className="w-7 h-7 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white flex items-center justify-center font-bold text-xs transition-colors flex-shrink-0"
+                            title="Eliminar foto"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      ) : (
+                        <div
+                          onDragOver={(e) => { e.preventDefault(); setIsDraggingPhoto(true); }}
+                          onDragLeave={() => setIsDraggingPhoto(false)}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            setIsDraggingPhoto(false);
+                            if (e.dataTransfer.files && e.dataTransfer.files[0]) {
+                              handlePhotoUpload(e.dataTransfer.files[0]);
+                            }
+                          }}
+                          onClick={() => fileInputRef.current?.click()}
+                          className={`w-full py-4 px-3 rounded-2xl border-2 border-dashed cursor-pointer text-center transition-all ${
+                            isDraggingPhoto 
+                              ? 'border-[#B30000] bg-red-500/10 scale-[1.01]' 
+                              : dark 
+                                ? 'border-zinc-700 bg-zinc-800/40 hover:bg-zinc-800 hover:border-zinc-500 text-zinc-300' 
+                                : 'border-zinc-300 bg-zinc-50 hover:bg-zinc-100 hover:border-zinc-400 text-zinc-700'
+                          }`}
+                        >
+                          <div className="flex flex-col items-center justify-center gap-1.5 pointer-events-none">
+                            <span className="text-2xl">📸</span>
+                            <span className="text-xs font-black">
+                              Toca para adjuntar foto real o cámara
+                            </span>
+                            <span className={`text-[10px] font-medium ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>
+                              O arrastra y suelta tu imagen aquí (JPG, PNG hasta 15MB)
+                            </span>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <button
+                      type="submit"
+                      disabled={isSubmittingIncident}
+                      className="w-full bg-gradient-to-r from-[#B30000] to-[#8E0000] text-white py-3.5 rounded-2xl font-black uppercase tracking-widest text-xs active:scale-95 transition-transform shadow-xl flex items-center justify-center gap-2 disabled:opacity-50"
+                    >
+                      {isSubmittingIncident ? (
+                        <span>Radicando Reporte...</span>
+                      ) : (
+                        <span>🚀 Radicar Reporte Ciudadano</span>
+                      )}
                     </button>
                   </form>
+                </div>
+              </div>
+            )}
+
+            {/* Modal Lightbox Visor de Foto Real en Alta Resolución */}
+            {previewImageModal && (
+              <div 
+                className="fixed inset-0 z-[400] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-in fade-in"
+                onClick={() => setPreviewImageModal(null)}
+              >
+                <div 
+                  className="relative max-w-2xl w-full max-h-[85vh] flex flex-col items-center"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <button
+                    onClick={() => setPreviewImageModal(null)}
+                    className="absolute -top-10 right-0 text-white hover:text-red-400 text-sm font-black flex items-center gap-1.5 bg-black/60 px-3 py-1 rounded-full border border-white/20 transition-colors"
+                  >
+                    <span>Cerrar</span>
+                    <X size={16} />
+                  </button>
+                  <img
+                    src={previewImageModal}
+                    alt="Evidencia fotográfica ampliada"
+                    className="max-w-full max-h-[75vh] object-contain rounded-2xl border border-white/20 shadow-2xl"
+                  />
+                  <div className="mt-3 text-center">
+                    <span className="text-white text-xs font-bold bg-zinc-900/80 px-3 py-1 rounded-full border border-zinc-700 inline-block">
+                      📸 Evidencia fotográfica ciudadana verificada
+                    </span>
+                  </div>
                 </div>
               </div>
             )}
@@ -820,8 +1370,8 @@ export default function App() {
                 {/* Mini perfil en sidebar */}
                 <div className={`px-5 py-4 border-b ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
                   <div className="flex items-center gap-3">
-                    <div className={`w-10 h-10 rounded-full border-[2.5px] border-[#B30000] flex items-center justify-center text-xl flex-shrink-0 ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-                      {user?.avatar || '👤'}
+                    <div className={`w-10 h-10 rounded-full border-[2.5px] border-[#B30000] flex items-center justify-center flex-shrink-0 overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
+                      <RenderUserAvatar avatar={user?.avatar} size={34} />
                     </div>
                     <div className="min-w-0">
                       <p className={`font-black text-sm leading-tight truncate ${dark ? 'text-white' : 'text-zinc-900'}`}>{user?.name || 'Ciudadano'}</p>
@@ -878,7 +1428,7 @@ export default function App() {
                 </div>
 
                 <div className={`px-3 py-2 border-t ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
-                  <LanguageSwitcher variant="sidebar" direction="up" />
+                  <LanguageSelector variant="sidebar" direction="up" dark={dark} />
                 </div>
                 {/* ── SELLO INSTITUCIONAL (sidebar footer) ── */}
                 <div className={`px-4 pb-4 pt-2 border-t ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
@@ -906,7 +1456,7 @@ export default function App() {
               {/* ── CONTENIDO PRINCIPAL ── */}
               <div className="flex-1 flex flex-col min-w-0 relative overflow-hidden">
                 {/* Contenido Dinámico (Pestañas) */}
-                <main className="flex-1 overflow-y-auto no-scroll pb-28 md:pb-8 px-4 md:px-8 relative z-0 flex flex-col items-center">
+                <main className="flex-1 overflow-y-auto no-scroll pb-20 md:pb-8 px-4 md:px-8 relative z-0 flex flex-col items-center pb-safe">
                   <div className="w-full max-w-5xl h-full flex flex-col pt-4">
                     {currentTab === 'dashboard' && <DashboardTab dark={dark} onNavigate={(tab, payload) => {
                       if (tab === 'empleo') { setCurrentTab('noticias'); setScrollToJob(true); }
@@ -915,7 +1465,7 @@ export default function App() {
                     }} setIsChatOpen={setIsChatOpen} />}
                     {currentTab === 'mapa'     && <InteractiveMap stations={STATIONS} onShowDetail={setDetailItem} dark={dark} t={t} />}
                     {currentTab === 'noticias' && <NoticiasTab dark={dark} saved={savedItems} onSave={toggleSave} onShare={shareLink} onShowDetail={setDetailItem} scrollToJob={scrollToJob} setScrollToJob={setScrollToJob} />}
-                    {currentTab === 'estado'   && <EstadoTab dark={dark} />}
+                    {currentTab === 'estado'   && <ProjectStatus dark={dark} />}
                     {currentTab === 'foro'     && <ForoTab dark={dark} user={user} />}
                     {currentTab === 'transparencia' && <TransparenciaTab dark={dark} />}
                     {currentTab === 'saldo'    && (
@@ -923,24 +1473,117 @@ export default function App() {
                         <SaldoCard dark={dark} />
                       </div>
                     )}
-                    {currentTab === 'perfil'   && <PerfilTab user={user} setUser={setUser} dark={dark} toggleDark={toggleDark} saved={savedItems} onShowDetail={setDetailItem} onSave={toggleSave} onShare={shareLink} onLogout={async () => { await authSignOut(); setUser(null); navigate('/'); }} />}
+                    {currentTab === 'perfil'   && <PerfilTab user={user} setUser={setUser} dark={dark} toggleDark={toggleDark} saved={savedItems} onShowDetail={setDetailItem} onSave={toggleSave} onShare={shareLink} onNavigate={setCurrentTab} onReportIncident={() => setIsReportModalOpen(true)} onLogout={async () => { await authSignOut(); setUser(null); setIsGuest(false); localStorage.removeItem('urbango_is_guest'); localStorage.removeItem('urbanGoUser'); navigate('/'); }} />}
                   </div>
                 </main>
 
                 {/* Modales (dentro del contenedor principal) */}
                 <ChatModal isOpen={isChatOpen} onClose={() => setIsChatOpen(false)} dark={dark} />
                 {detailItem && <DetailModal item={detailItem} onClose={() => setDetailItem(null)} onSave={toggleSave} onShare={shareLink} saved={savedItems} dark={dark} />}
-                <SettingsModal isOpen={isSettingsOpen} onClose={() => setIsSettingsOpen(false)} dark={dark} user={user} onNavigate={setCurrentTab} />
+                <SettingsModal
+                  isOpen={isSettingsOpen}
+                  onClose={() => setIsSettingsOpen(false)}
+                  dark={dark}
+                  user={user}
+                  onNavigate={setCurrentTab}
+                  onReportIncident={() => setIsReportModalOpen(true)}
+                  onGoLanding={() => navigate('/')}
+                  isLargeText={isLargeText}
+                  setIsLargeText={setIsLargeText}
+                  isHighContrast={isHighContrast}
+                  setIsHighContrast={setIsHighContrast}
+                />
 
-                {/* ── BOTTOM NAV — solo en móvil, oculta en md+ ── */}
-                <nav className={`md:hidden absolute bottom-6 left-1/2 -translate-x-1/2 w-[95%] max-w-2xl backdrop-blur-xl border rounded-3xl shadow-[0_10px_40px_rgba(0,0,0,0.18)] flex justify-between p-2 z-[90] transition-colors duration-300 ${dark ? 'bg-zinc-900/97 border-zinc-700' : 'bg-white/97 border-zinc-200'}`}>
-                  <NavBtn dark={dark} icon={<Train size={22} />}        label={t('mobile_inicio')}   active={currentTab === 'dashboard'} onClick={() => setCurrentTab('dashboard')} />
-                  <NavBtn dark={dark} icon={<MapIcon size={22} />}       label={t('mobile_mapa')}     active={currentTab === 'mapa'}      onClick={() => setCurrentTab('mapa')} />
-                  <NavBtn dark={dark} icon={<Newspaper size={22} />}     label={t('mobile_noticias')} active={currentTab === 'noticias'}  onClick={() => setCurrentTab('noticias')} />
-                  <NavBtn dark={dark} icon={<Construction size={22} />}  label={t('mobile_estado')}   active={currentTab === 'estado'}    onClick={() => setCurrentTab('estado')} />
-                  <NavBtn dark={dark} icon={<MessageSquare size={22} />} label={t('mobile_foro')}     active={currentTab === 'foro'}      onClick={() => setCurrentTab('foro')} />
-                  <NavBtn dark={dark} icon={<User size={22} />}          label={t('mobile_perfil')}   active={currentTab === 'perfil'}    onClick={() => setCurrentTab('perfil')} />
-                </nav>
+                {/* ── MENÚ CIRCULAR FLOTANTE COLAPSABLE (SPEED DIAL FAB) — MOBILE ── */}
+                {/* Backdrop para auto-cierre inteligente al tocar fuera */}
+                {isFabOpen && (
+                  <div 
+                    className="fixed inset-0 bg-black/40 backdrop-blur-xs z-[240] md:hidden transition-opacity duration-200 animate-in fade-in"
+                    onClick={() => setIsFabOpen(false)}
+                  />
+                )}
+
+                {/* Panel Desplegable de 8 Secciones */}
+                {isFabOpen && (
+                  <div className={`fixed bottom-24 right-4 sm:right-6 w-[310px] max-w-[calc(100vw-2rem)] rounded-[2rem] p-4 shadow-[0_20px_50px_rgba(0,0,0,0.35)] border backdrop-blur-2xl z-[250] md:hidden popup-in ${dark ? 'bg-zinc-900/98 border-zinc-700/80 text-white' : 'bg-white/98 border-zinc-200 text-zinc-900'}`}>
+                    <div className="flex items-center justify-between pb-3 mb-3 border-b border-zinc-200/60 dark:border-zinc-800">
+                      <div className="flex items-center gap-2">
+                        <span className="w-2.5 h-2.5 rounded-full bg-[#B30000] animate-pulse" />
+                        <p className="font-black text-xs uppercase tracking-widest italic">Metro<span className="text-[#B30000]">BOG</span> Menú</p>
+                      </div>
+                      <span className="text-[9px] font-bold uppercase tracking-widest px-2 py-0.5 rounded-md bg-red-500/10 text-[#B30000]">8 Servicios</span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: 'dashboard', label: 'Inicio', desc: 'Resumen L1', icon: <Train size={17} />, color: 'bg-red-500/15 text-red-600 dark:text-red-400' },
+                        { id: 'mapa', label: 'Mapa L1', desc: 'Estaciones', icon: <MapIcon size={17} />, color: 'bg-blue-500/15 text-blue-600 dark:text-blue-400' },
+                        { id: 'noticias', label: 'Noticias', desc: 'Empleo & Red', icon: <Newspaper size={17} />, color: 'bg-orange-500/15 text-orange-600 dark:text-orange-400' },
+                        { id: 'estado', label: 'Obras', desc: 'Frentes activos', icon: <Construction size={17} />, color: 'bg-amber-500/15 text-amber-600 dark:text-amber-400' },
+                        { id: 'foro', label: 'Foro', desc: 'Comunidad', icon: <MessageSquare size={17} />, color: 'bg-purple-500/15 text-purple-600 dark:text-purple-400' },
+                        { id: 'saldo', label: 'TuLlave', desc: 'Saldo y recarga', icon: <CreditCard size={17} />, color: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' },
+                        { id: 'incidencia', label: 'Reportar Vial', desc: 'Incidencia en obra', icon: <AlertTriangle size={17} />, color: 'bg-rose-500/15 text-rose-600 dark:text-rose-400', isAction: true },
+                        { id: 'perfil', label: 'Mi Perfil', desc: 'Configuración', icon: <User size={17} />, color: 'bg-zinc-500/15 text-zinc-600 dark:text-zinc-400' },
+                      ].map(item => {
+                        const isActive = !item.isAction && currentTab === item.id;
+                        return (
+                          <button
+                            key={item.id}
+                            onClick={() => {
+                              if (item.isAction) {
+                                setIsReportModalOpen(true);
+                              } else {
+                                setCurrentTab(item.id);
+                              }
+                              setIsFabOpen(false);
+                              setIsNotifOpen(false);
+                              setIsSearchOpen(false);
+                            }}
+                            className={`flex items-center gap-2.5 p-2.5 rounded-2xl border text-left transition-all active:scale-95 ${
+                              isActive
+                                ? 'bg-[#B30000] text-white border-[#B30000] shadow-md'
+                                : dark
+                                  ? 'bg-zinc-800/80 border-zinc-700/60 hover:bg-zinc-800 text-zinc-200'
+                                  : 'bg-zinc-50 border-zinc-200/80 hover:bg-zinc-100 text-zinc-800'
+                            }`}
+                          >
+                            <div className={`w-8 h-8 rounded-xl flex items-center justify-center flex-shrink-0 ${isActive ? 'bg-white/20 text-white' : item.color}`}>
+                              {item.icon}
+                            </div>
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs font-black truncate leading-tight">{item.label}</p>
+                              <p className={`text-[8px] truncate ${isActive ? 'text-white/80' : dark ? 'text-zinc-500' : 'text-zinc-500'}`}>{item.desc}</p>
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                {/* Botón Circular Flotante (Speed Dial FAB) */}
+                <button
+                  onClick={() => {
+                    setIsFabOpen(!isFabOpen);
+                    setIsNotifOpen(false);
+                  }}
+                  title={isFabOpen ? 'Cerrar Menú' : 'Abrir Menú de Navegación'}
+                  aria-label="Menú Flotante"
+                  className={`fixed bottom-6 right-6 z-[250] md:hidden w-14 h-14 rounded-full flex items-center justify-center shadow-2xl transition-all duration-300 active:scale-90 hover:scale-105 border-2 border-white/30 cursor-pointer ${
+                    isFabOpen
+                      ? 'bg-zinc-950 text-white rotate-90 scale-105 ring-4 ring-[#B30000]/40'
+                      : 'bg-gradient-to-tr from-[#8E0000] via-[#B30000] to-[#E52222] text-white shadow-[0_10px_30px_rgba(179,0,0,0.55)]'
+                  }`}
+                >
+                  {isFabOpen ? (
+                    <X size={26} className="transition-transform duration-200" />
+                  ) : (
+                    <div className="relative flex items-center justify-center">
+                      <Train size={24} className="animate-pulse" />
+                      <span className="absolute -top-1 -right-1 w-2.5 h-2.5 bg-yellow-400 rounded-full border-2 border-[#B30000]" />
+                    </div>
+                  )}
+                </button>
               </div>
             </div>
           </div>
@@ -1002,6 +1645,9 @@ const TransparenciaTab = ({ dark }) => {
         <p className={`text-xs font-bold mt-2 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t("news_author_emb", "Empresa Metro de Bogotá")} S.A. · Datos verificados · Corte Mayo 2026</p>
       </div>
 
+      {/* Módulo Oficial de Descarga de Documentos (PDF y XLSX) */}
+      <ModuloTransparenciaDoc dark={dark} />
+
       {/* Grid de 4 pilares */}
       {PILARES.map((pilar) => {
         const Icon = pilar.icon;
@@ -1053,21 +1699,15 @@ const TransparenciaTab = ({ dark }) => {
         </div>
       </div>
 
-      {/* Descargas y Enlace Oficial */}
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <h3 className={`font-black italic text-lg mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t("transp_docs_links")}</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4">
-          <button className={`flex items-center gap-3 p-4 rounded-2xl border font-bold text-sm active:scale-95 transition-all ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
-            <Download size={18} className="text-[#B30000]" /> {t("descargar_reporte")}
-          </button>
-          <button className={`flex items-center gap-3 p-4 rounded-2xl border font-bold text-sm active:scale-95 transition-all ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
-            <Download size={18} className="text-[#1565C0]" /> {t("descargar_datos_csv")}
-          </button>
-        </div>
-        <a href="https://www.metrodebogota.gov.co/" target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-3 w-full p-4 rounded-2xl bg-[#B30000] text-white font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-transform hover:bg-[#9B0000]">
-          <ExternalLink size={18} /> {t("metro_official_site")}
-        </a>
-      </div>
+      {/* Enlace Oficial a la Empresa Metro de Bogotá */}
+      <a 
+        href="https://www.metrodebogota.gov.co/" 
+        target="_blank" 
+        rel="noopener noreferrer" 
+        className="flex items-center justify-center gap-3 w-full p-4.5 rounded-2xl bg-[#B30000] text-white font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-all hover:bg-[#9B0000]"
+      >
+        <ExternalLink size={18} /> {t("metro_official_site")}
+      </a>
 
       {/* Canales de Denuncia */}
       <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
@@ -1099,30 +1739,23 @@ const DashboardTab = ({ onNavigate, setIsChatOpen, dark }) => {
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
       <BubblesHero dark={dark} onNavigate={onNavigate} />
 
-      {/* ── REDISEÑO VIP PARA METROBOT IA ── */}
+      {/* ── REDISEÑO VIP PARA METROBOT IA CON AVATAR OFICIAL ── */}
       <button
         onClick={() => setIsChatOpen(true)}
-        className="w-full bg-gradient-to-r from-red-600 via-red-700 to-zinc-900 border border-red-500/30 rounded-3xl p-6 shadow-2xl active:scale-98 transition-all duration-300 flex items-center gap-5 text-left relative overflow-hidden group"
+        className="w-full bg-gradient-to-r from-red-600 via-red-700 to-zinc-900 border border-red-500/30 rounded-3xl p-5 sm:p-6 shadow-2xl active:scale-98 transition-all duration-300 flex items-center gap-4 sm:gap-5 text-left relative overflow-hidden group"
       >
         <div className="absolute inset-0 bg-white/5 opacity-0 group-hover:opacity-100 transition-opacity duration-300 pointer-events-none" />
 
-        {/* Robot animado con levitación */}
-        <div className="relative w-14 h-14 bg-black/40 rounded-2xl flex items-center justify-center text-3xl shadow-inner border border-white/10 flex-shrink-0 robot-float">
-          <span>🤖</span>
-          <span className="absolute bottom-0 right-0 relative flex h-2.5 w-2.5 rounded-full bg-white shadow-[0_0_10px_#ffffff] pulse-online" />
-        </div>
+        {/* MetroBot Digital Guide Avatar (<15KB SVG animado en reposo con badge verde) */}
+        <MetroBotAvatar size={56} showStatus={true} isOnline={true} className="shrink-0" />
 
         <div className="flex-1 min-w-0">
-          {/* Badge en vivo corregido (Blanco Neón / Rojo Carmesí con efecto de pulso radiante) */}
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 mb-2">
-            <span className="relative flex h-2 w-2">
-              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-white opacity-75"></span>
-              <span className="relative inline-flex rounded-full h-2 w-2 bg-white shadow-[0_0_10px_#ffffff]"></span>
-            </span>
-            <span className="text-zinc-300 font-medium text-xs tracking-wide">{t('bot_online')}</span>
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 border border-white/20 mb-1.5">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="text-zinc-200 font-bold text-[10px] tracking-wide">{t('bot_online')} · Asistente Oficial</span>
           </div>
-          <h2 className="text-xl font-black italic text-white leading-none">MetroBot IA</h2>
-          <p className="text-zinc-300 text-[10px] font-bold mt-1 uppercase tracking-widest leading-none">{t('bot_subtitle')}</p>
+          <h2 className="text-xl font-black italic text-white leading-tight">MetroBot IA</h2>
+          <p className="text-zinc-300 text-[10px] font-bold uppercase tracking-widest leading-tight">{t('bot_subtitle')}</p>
         </div>
 
         <div className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center group-hover:translate-x-1 transition-transform duration-300 flex-shrink-0">
@@ -1130,129 +1763,11 @@ const DashboardTab = ({ onNavigate, setIsChatOpen, dark }) => {
         </div>
       </button>
 
-      {/* ── BARRA DE AVANCE GENERAL MÉTRICA TECNOLÓGICA ── */}
-      <div className={`rounded-3xl p-6 shadow-2xl border transition-colors duration-500 ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <div className="flex justify-between items-end mb-4">
-          <div>
-            <h3 className={`font-black text-[10px] uppercase tracking-[0.2em] ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{t('dash_avance_proyecto')}</h3>
-            <h4 className={`font-black text-lg italic leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('dash_linea1')}</h4>
-          </div>
-          <div className="text-right">
-            <span className="font-black text-3xl md:text-4xl text-[#B30000] tracking-tighter">77.53%</span>
-          </div>
-        </div>
+      {/* ── INDICADORES OFICIALES DE AVANCE DE OBRA (L1MB - EMB 82.33%) ── */}
+      <IndicadoresAvanceL1MB dark={dark} showSummary={true} showFrentes={false} />
 
-        <div className="relative">
-          <div className={`relative w-full h-5 rounded-full overflow-hidden shadow-inner ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-            <div
-              className="h-full bg-gradient-to-r from-red-600 to-amber-500 shadow-[0_0_15px_rgba(220,38,38,0.4)] rounded-full transition-all duration-1000 ease-out relative"
-              style={{ width: '77.53%' }}
-            >
-              <div className="absolute inset-0 bg-gradient-to-r from-transparent via-white/10 to-transparent animate-[pulse_2s_infinite]" />
-            </div>
-
-            <div className="absolute inset-y-0 left-[20%] w-0.5 bg-white/30 z-10" title="Hito Bosa" />
-            <div className="absolute inset-y-0 left-[55%] w-0.5 bg-white/30 z-10" title="Hito Caracas" />
-            <div className="absolute inset-y-0 left-[85%] w-0.5 bg-zinc-400/40 z-10" title="Hito Calle 72" />
-          </div>
-
-          <div className="flex justify-between mt-2.5 text-[8px] font-black uppercase tracking-widest text-zinc-500 px-1 select-none">
-            <div className="text-left w-1/4">
-              <span className={`block font-bold ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>Bosa</span>
-              <span>{t("dash_p_taller")} (91%)</span>
-            </div>
-            <div className="text-center w-2/4">
-              <span className={`block font-bold ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>Caracas</span>
-              <span>{t("dash_viaducto")} (30%)</span>
-            </div>
-            <div className="text-right w-1/4">
-              <span className={`block font-bold ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>Calle 72</span>
-              <span>{t("dash_intercambiador")} (93%)</span>
-            </div>
-          </div>
-        </div>
-
-        <p className={`text-center text-[8px] font-black uppercase tracking-[0.25em] mt-5 pt-3 border-t ${dark ? 'text-zinc-600 border-zinc-800' : 'text-zinc-400 border-zinc-100'}`}>{t('dash_corte')}</p>
-      </div>
-
-      {/* ── NUEVO WIDGET: CALCULADORA DE IMPACTO Y AHORRO DE TIEMPO (Glassmorphic) ── */}
-      <div className={`rounded-3xl p-6 border shadow-2xl transition-all duration-500 ${
-        dark 
-          ? 'bg-zinc-900/60 border-zinc-800 backdrop-blur-xl' 
-          : 'bg-white/60 border-zinc-200 backdrop-blur-xl'
-      }`}>
-        <div className="flex items-center justify-between mb-4 pb-3 border-b" style={{ borderColor: dark ? '#27272a' : '#e4e4e7' }}>
-          <div>
-            <h3 className={`font-black text-[9px] uppercase tracking-[0.22em] ${dark ? 'text-zinc-500' : 'text-zinc-450'}`}>{t('dash_simulador')}</h3>
-            <h4 className={`font-black italic text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('dash_impacto')}</h4>
-          </div>
-          <span className="text-2xl">⏳</span>
-        </div>
-
-        {/* Selector de Ruta */}
-        <div className="mb-5">
-          <label className={`block text-[9px] font-black uppercase tracking-wider mb-2 ${dark ? 'text-zinc-400' : 'text-zinc-555'}`}>{t('dash_selecciona_ruta')}</label>
-          <div className="relative">
-            <select
-              value={rutaIdx}
-              onChange={(e) => setRutaIdx(Number(e.target.value))}
-              className={`w-full appearance-none cursor-pointer rounded-2xl border px-4 py-3 text-xs font-black uppercase tracking-wider focus:outline-none focus:ring-2 focus:ring-[#B30000]/20 transition-all ${
-                dark 
-                  ? 'bg-zinc-800 border-zinc-700 text-white focus:border-[#B30000]' 
-                  : 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-[#B30000]'
-              }`}
-            >
-              {RUTAS_IMPACTO.map((ruta, idx) => (
-                <option key={ruta.id} value={idx}>
-                  {t(ruta.origen)} ➔ {t(ruta.destino)}
-                </option>
-              ))}
-            </select>
-            <div className="absolute inset-y-0 right-4 flex items-center pointer-events-none">
-              <span className={`text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>▼</span>
-            </div>
-          </div>
-        </div>
-
-        {/* Comparativa Gráfica de Tiempos */}
-        <div className="space-y-3.5 mb-5">
-          {/* Transporte actual */}
-          <div>
-            <div className="flex justify-between text-[10px] font-black uppercase tracking-widest mb-1.5">
-              <span className={dark ? 'text-zinc-450' : 'text-zinc-500'}>{t('dash_transporte_trad')}</span>
-              <span className="text-red-500 font-bold">{r.bus} min 🔴</span>
-            </div>
-            <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-              <div className="h-full bg-red-500/80 rounded-full" style={{ width: '100%' }} />
-            </div>
-          </div>
-
-          {/* Metro L1 */}
-          <div>
-            <div className="flex justify-between text-[10px] font-black uppercase tracking-widest mb-1.5">
-              <span className={dark ? 'text-zinc-300' : 'text-zinc-800'}>{t('dash_metro_l1')}</span>
-              <span className="text-[#2D8B3C] font-bold">{r.metro} min 🟢</span>
-            </div>
-            <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-              <div className="h-full bg-[#2D8B3C] rounded-full" style={{ width: `${(r.metro / r.bus) * 100}%` }} />
-            </div>
-          </div>
-        </div>
-
-        {/* Destellos de impacto / Datos consolidados */}
-        <div className="grid grid-cols-2 gap-3 mt-4 pt-4 border-t" style={{ borderColor: dark ? '#27272a' : '#e4e4e7' }}>
-          <div className={`p-3 rounded-2xl text-center border ${dark ? 'bg-zinc-800/40 border-zinc-700/50' : 'bg-zinc-50 border-zinc-100'}`}>
-            <p className={`text-[8px] font-black uppercase tracking-wider ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{t('dash_tiempo_ahorrado')}</p>
-            <p className="text-2xl font-black italic text-[#B30000] mt-1">-{r.ahorro} min</p>
-            <p className={`text-[8px] font-bold mt-1 ${dark ? 'text-zinc-450' : 'text-zinc-500'}`}>{t('dash_por_trayecto')}</p>
-          </div>
-          <div className={`p-3 rounded-2xl text-center border ${dark ? 'bg-green-950/20 border-green-800/20' : 'bg-green-50 border-green-100'}`}>
-            <p className="text-[8px] font-black uppercase tracking-wider text-[#2D8B3C]">{t('dash_eco_impacto')}</p>
-            <p className="text-2xl font-black italic text-[#2D8B3C] mt-1">-{r.co2}</p>
-            <p className="text-[8px] font-bold text-[#2D8B3C] mt-1">{t('dash_reduccion_co2')}</p>
-          </div>
-        </div>
-      </div>
+      {/* ── MÓDULO DE IMPACTO CIUDADANO, ECO-IMPACTO Y TIEMPOS (16 ESTACIONES L1MB) ── */}
+      <CitizenImpactModule dark={dark} />
     </div>
   )
 };
@@ -1493,6 +2008,9 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
   const [layers, setLayers] = useState({ cierres: true, desvios: true, obras: true });
   const [selectedClosure, setSelectedClosure] = useState(null);
   const [tileError, setTileError] = useState(false);
+  const [isLayersOpen, setIsLayersOpen] = useState(false);
+  const [isLegendOpen, setIsLegendOpen] = useState(false);
+  const [isTrainsInfoOpen, setIsTrainsInfoOpen] = useState(false);
 
   const cierresLines = [
     { id: 'c1', name: 'map_closure_caracas_name', desc: 'map_closure_caracas_desc', date: '2024-05-01', time: '24 hrs', detour: 'map_closure_caracas_detour', color: '#B30000', dash: '10, 10', positions: [[4.6470, -74.0630], [4.6640, -74.0610]] },
@@ -1517,7 +2035,6 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
   }, [stations, setSelectedStation]);
 
   useEffect(() => {
-
     const spawner = setInterval(() => {
       const now = Date.now();
       trainCounterRef.current += 1;
@@ -1552,7 +2069,6 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
         prevStIdxRef.current = idx;
         const st = stations[idx];
         if (st) {
-          // eslint-disable-next-line react-hooks/set-state-in-effect
           setLiveStation(st);
           const t = setTimeout(() => setLiveStation(null), 5000);
           return () => clearTimeout(t);
@@ -1572,8 +2088,8 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
     stations.forEach(s => {
       icons[s.id] = L.divIcon({
         className: 'custom-station-marker',
-        html: `<div class="relative" style="cursor:pointer; pointer-events: auto;"><div style="width:24px;height:24px;border-radius:50%;border:3px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;background:${s.alert ? '#FFD600' : s.status === 'Cerrada' ? '#B30000' : '#2D8B3C'}"><div style="width:8px;height:8px;background:white;border-radius:50%"></div></div></div>`,
-        iconSize: [24, 24], iconAnchor: [12, 12]
+        html: `<div class="relative" style="cursor:pointer; pointer-events: auto;"><div style="width:22px;height:22px;border-radius:50%;border:2.5px solid white;box-shadow:0 2px 8px rgba(0,0,0,0.35);display:flex;align-items:center;justify-content:center;background:${s.alert ? '#FFD600' : s.status === 'Cerrada' ? '#B30000' : '#2D8B3C'}"><div style="width:7px;height:7px;background:white;border-radius:50%"></div></div></div>`,
+        iconSize: [22, 22], iconAnchor: [11, 11]
       });
     });
     return icons;
@@ -1582,12 +2098,10 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
   const mapWrapperRef = useRef(null);
 
   // ResizeObserver: call invalidateSize whenever the wrapper changes dimensions
-  // This is the most reliable fix for blank maps in flex/tab layouts
   useEffect(() => {
     const node = mapWrapperRef.current;
     if (!node) return;
     let mapInstance = null;
-    // Find the leaflet map instance attached to the inner div
     const findAndInvalidate = () => {
       const leafletContainer = node.querySelector('.leaflet-container');
       if (leafletContainer && leafletContainer._leaflet_map) {
@@ -1597,88 +2111,29 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
     };
     const ro = new ResizeObserver(() => { findAndInvalidate(); });
     ro.observe(node);
-    // Also try immediately and after short delays
     findAndInvalidate();
     const tid = setTimeout(findAndInvalidate, 300);
     return () => { ro.disconnect(); clearTimeout(tid); };
   }, []);
 
   return (
-    <div className="h-full flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500" ref={mapWrapperRef}>
+    <div className="relative w-full h-[calc(100vh-140px)] md:h-[calc(100vh-110px)] min-h-[480px] rounded-3xl overflow-hidden border shadow-lg flex flex-col animate-in fade-in slide-in-from-bottom-4 duration-500" ref={mapWrapperRef}>
       <style>{TRAIN_PULSE_CSS}</style>
-      <div className="px-2 mt-2 mb-3">
-        <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>Mapa <span className="text-[#B30000]">L1 2026</span></h2>
-      </div>
 
-      {/* Live Station Banner */}
-      {liveStation && (
-        <div className="mb-3 bg-[#B30000] rounded-2xl px-4 py-3 flex items-center gap-3 shadow-lg popup-in">
-          <span className="text-2xl">🚉</span>
-          <div className="flex-1 min-w-0">
-            <p className="text-[9px] font-black uppercase tracking-widest text-white/70">{t('map_train_arriving')}</p>
-            <p className="font-black text-white text-sm leading-tight truncate">{liveStation.name}</p>
-          </div>
-          <span className="text-[10px] font-black text-white bg-white/20 px-2 py-1 rounded-lg">{liveStation.progress}</span>
-        </div>
-      )}
-
-      <div className={`mb-3 rounded-2xl p-3 border shadow-sm transition-colors ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <div className="w-2 h-2 bg-[#2D8B3C] rounded-full animate-pulse" />
-            <span className={`text-[10px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('simulacion_auto')}</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <span className={`text-[9px] font-black text-[#B30000] px-2 py-1 rounded-md border ${dark ? 'bg-red-950/40 border-red-900/50' : 'bg-red-50 border-red-100'}`}>
-              🚇 {trainStates.length} {trainStates.length === 1 ? t('map_train') : t('map_trains')}
-            </span>
-            <span className={`text-[9px] font-bold ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>
-              {t('map_next_train')} {nextMin}:{String(nextSec).padStart(2, '0')}
-            </span>
-          </div>
-        </div>
-
-        {trainStates.length > 0 && (
-          <div className="flex gap-2 overflow-x-auto no-scroll mt-2.5 pb-1">
-            {trainStates.map(t => {
-              const st = stations[t.stIdx];
-              const c = TRAIN_COLORS[t.colorIdx];
-              const pct = Math.round(t.progress * 100);
-              return (
-                <div key={t.id} className={`flex-shrink-0 rounded-xl px-2.5 py-1.5 border flex items-center gap-2 ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-zinc-50 border-zinc-200'}`}>
-                  <div className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${t.phase === 'moving' ? 'animate-pulse' : ''}`}
-                    style={{ background: t.phase === 'stopped' ? '#FFD600' : c.solid }} />
-                  <div className="min-w-0">
-                    <p className={`text-[8px] font-black uppercase tracking-widest whitespace-nowrap ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>{t('map_train')} {t.num}</p>
-                    <p className={`text-[8px] font-bold whitespace-nowrap ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>
-                      {t.phase === 'stopped' ? `🚉 ${st?.code}` : `🚆 → ${stations[t.nextIdx]?.code ? stations[t.nextIdx]?.code : ''}`} · {pct}%
-                    </p>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
-      <div
-        className={`relative rounded-[2rem] overflow-hidden border shadow-sm ${dark ? 'border-zinc-700 bg-zinc-900' : 'border-zinc-200 bg-white'}`}
-        style={{ height: '500px', width: '100%', minHeight: '500px', position: 'relative', zIndex: 1 }}
-      >
+      {/* ── MAP CONTAINER (100% fondo del viewport del tab) ── */}
+      <div className="absolute inset-0 w-full h-full z-0">
         <MapContainer
           center={center}
           zoom={12}
-          style={{ height: '500px', width: '100%', minHeight: '500px', zIndex: 0 }}
+          style={{ height: '100%', width: '100%', zIndex: 0 }}
           zoomControl={false}
           whenReady={(map) => {
-            // react-leaflet v5 passes the Leaflet map object directly (not mapInstance.target)
             setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 50);
             setTimeout(() => { try { map.invalidateSize(); } catch (_) {} }, 200);
           }}
         >
           <InvalidateSizeOnMount />
           <TrainFocus trainStates={trainStates} />
-          {/* Primary TileLayer: CartoCDN (dark/light). Falls back to OSM on error. */}
           <TileLayer
             url={tileError
               ? "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -1695,10 +2150,10 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
           <Polyline positions={line1} color="#B30000" weight={6} opacity={0.9} />
           
           {layers.cierres && cierresLines.map(c => (
-            <Polyline key={c.id} positions={c.positions} color={c.color} weight={8} dashArray={c.dash} eventHandlers={{ click: () => setSelectedClosure(c) }} />
+            <Polyline key={c.id} positions={c.positions} color={c.color} weight={7} dashArray={c.dash} eventHandlers={{ click: () => setSelectedClosure(c) }} />
           ))}
           {layers.desvios && desviosLines.map(d => (
-            <Polyline key={d.id} positions={d.positions} color={d.color} weight={6} opacity={0.8} />
+            <Polyline key={d.id} positions={d.positions} color={d.color} weight={5} opacity={0.8} />
           ))}
 
           {(layers.obras ? stations : stations.filter(s => s.status !== 'En obra' && s.status !== 'Cerrada')).map(s => (
@@ -1711,72 +2166,190 @@ const MapaTab = ({ stations, onShowDetail, dark }) => {
               zIndexOffset={1000} />
           ))}
         </MapContainer>
+      </div>
 
-        {/* Layer Controls */}
-        <div className="absolute top-4 right-4 z-[1000] flex flex-col gap-2">
-          <button onClick={() => setLayers(l => ({...l, cierres: !l.cierres}))} className={`px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg backdrop-blur-md transition-colors border ${layers.cierres ? (dark ? 'bg-zinc-900/90 text-white border-red-500/50' : 'bg-white/90 text-zinc-900 border-red-500/50') : (dark ? 'bg-zinc-900/50 text-zinc-500 border-zinc-800' : 'bg-white/50 text-zinc-500 border-zinc-200')}`}>
-            🔴 {t('map_active_closures')}
-          </button>
-          <button onClick={() => setLayers(l => ({...l, desvios: !l.desvios}))} className={`px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg backdrop-blur-md transition-colors border ${layers.desvios ? (dark ? 'bg-zinc-900/90 text-white border-green-500/50' : 'bg-white/90 text-zinc-900 border-green-500/50') : (dark ? 'bg-zinc-900/50 text-zinc-500 border-zinc-800' : 'bg-white/50 text-zinc-500 border-zinc-200')}`}>
-            🟢 {t('map_alternate_routes')}
-          </button>
-          <button onClick={() => setLayers(l => ({...l, obras: !l.obras}))} className={`px-3 py-2 rounded-xl text-[9px] font-black uppercase tracking-widest shadow-lg backdrop-blur-md transition-colors border ${layers.obras ? (dark ? 'bg-zinc-900/90 text-white border-amber-500/50' : 'bg-white/90 text-zinc-900 border-amber-500/50') : (dark ? 'bg-zinc-900/50 text-zinc-500 border-zinc-800' : 'bg-white/50 text-zinc-500 border-zinc-200')}`}>
-            🚧 {t('map_stations_under_construction')}
-          </button>
+      {/* ── TOP CONTROLS & FLOATING PILLS OVERLAY ── */}
+      <div className="absolute top-3 left-3 right-3 z-[60] flex flex-col gap-2 pointer-events-none">
+        
+        {/* Top Header Row with Collapsible Buttons */}
+        <div className="flex items-center justify-between gap-2 pointer-events-auto">
+          {/* Title Pill */}
+          <div className={`px-3 py-1.5 rounded-2xl backdrop-blur-xl border shadow-md flex items-center gap-2 ${dark ? 'bg-zinc-950/85 border-zinc-800 text-white' : 'bg-white/90 border-zinc-200 text-zinc-900'}`}>
+            <span className="text-base">🚇</span>
+            <span className="font-black text-xs italic tracking-tight">L1 <span className="text-[#B30000]">2026</span></span>
+          </div>
+
+          {/* Quick Action Pills: Simulación / Capas / Leyenda */}
+          <div className="flex items-center gap-1.5">
+            {/* Trains simulator status pill */}
+            <button
+              onClick={() => setIsTrainsInfoOpen(v => !v)}
+              className={`px-2.5 py-1.5 rounded-2xl backdrop-blur-xl border shadow-md text-[10px] font-black uppercase tracking-wider flex items-center gap-1.5 transition-all active:scale-95 ${
+                isTrainsInfoOpen
+                  ? 'bg-[#B30000] text-white border-[#B30000]'
+                  : dark ? 'bg-zinc-900/85 border-zinc-800 text-zinc-300' : 'bg-white/90 border-zinc-200 text-zinc-700'
+              }`}
+            >
+              <div className="w-2 h-2 bg-[#2D8B3C] rounded-full animate-pulse flex-shrink-0" />
+              <span>{trainStates.length} 🚆</span>
+            </button>
+
+            {/* Capas toggle pill */}
+            <button
+              onClick={() => { setIsLayersOpen(v => !v); setIsLegendOpen(false); }}
+              className={`px-2.5 py-1.5 rounded-2xl backdrop-blur-xl border shadow-md text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition-all active:scale-95 ${
+                isLayersOpen
+                  ? 'bg-zinc-900 text-white border-zinc-700'
+                  : dark ? 'bg-zinc-900/85 border-zinc-800 text-zinc-300' : 'bg-white/90 border-zinc-200 text-zinc-700'
+              }`}
+            >
+              <span>⚙️ {t('capas', 'Capas')}</span>
+            </button>
+
+            {/* Leyenda toggle pill */}
+            <button
+              onClick={() => { setIsLegendOpen(v => !v); setIsLayersOpen(false); }}
+              className={`px-2.5 py-1.5 rounded-2xl backdrop-blur-xl border shadow-md text-[10px] font-black uppercase tracking-wider flex items-center gap-1 transition-all active:scale-95 ${
+                isLegendOpen
+                  ? 'bg-zinc-900 text-white border-zinc-700'
+                  : dark ? 'bg-zinc-900/85 border-zinc-800 text-zinc-300' : 'bg-white/90 border-zinc-200 text-zinc-700'
+              }`}
+            >
+              <span>ℹ️</span>
+            </button>
+          </div>
         </div>
 
-        {/* Cierres Popup Overlay */}
-        {selectedClosure && (
-          <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[2000] w-[300px] backdrop-blur-md border rounded-2xl p-4 shadow-2xl popup-in ${dark ? 'bg-zinc-900/95 border-zinc-700' : 'bg-white/95 border-zinc-200'}`}>
-            <button onClick={() => setSelectedClosure(null)} className={`absolute top-3 right-3 ${dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}`}><X size={16}/></button>
-            <h3 className={`font-black text-sm mb-1 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(selectedClosure.name)}</h3>
-            <p className={`text-xs mb-3 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{t(selectedClosure.desc)}</p>
-            <div className="space-y-2 text-[10px] font-bold uppercase tracking-widest">
-              <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_start')}</span><span className={dark ? 'text-zinc-200' : 'text-zinc-700'}>{selectedClosure.date}</span></div>
-              <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_schedule')}</span><span className={dark ? 'text-zinc-200' : 'text-zinc-700'}>{selectedClosure.time}</span></div>
-              <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_detour')}</span><span className="text-[#2D8B3C] font-black">{t(selectedClosure.detour)}</span></div>
+        {/* Live Station Banner Alert (Compact) */}
+        {liveStation && (
+          <div className="pointer-events-auto self-center max-w-sm w-full bg-[#B30000]/95 backdrop-blur-md rounded-2xl px-3.5 py-2 flex items-center gap-2.5 shadow-xl popup-in border border-red-400/30 text-white">
+            <span className="text-xl">🚉</span>
+            <div className="flex-1 min-w-0">
+              <p className="text-[8px] font-black uppercase tracking-widest text-white/70">{t('map_train_arriving')}</p>
+              <p className="font-black text-xs leading-tight truncate">{liveStation.name}</p>
+            </div>
+            <span className="text-[9px] font-black bg-white/20 px-2 py-0.5 rounded-lg">{liveStation.progress}</span>
+          </div>
+        )}
+
+        {/* Floating Expandable: Simulator Info Box */}
+        {isTrainsInfoOpen && (
+          <div className={`pointer-events-auto p-3 rounded-2xl backdrop-blur-xl border shadow-2xl popup-in max-w-xs ${dark ? 'bg-zinc-950/95 border-zinc-800 text-white' : 'bg-white/95 border-zinc-200 text-zinc-900'}`}>
+            <div className="flex justify-between items-center mb-2 pb-1.5 border-b border-zinc-500/20">
+              <div className="flex items-center gap-1.5">
+                <div className="w-2 h-2 bg-[#2D8B3C] rounded-full animate-pulse" />
+                <span className="text-[10px] font-black uppercase tracking-widest">{t('simulacion_auto')}</span>
+              </div>
+              <span className="text-[9px] font-bold text-zinc-400">{t('map_next_train')} {nextMin}:{String(nextSec).padStart(2, '0')}</span>
+            </div>
+            <div className="flex gap-2 overflow-x-auto no-scroll pb-1">
+              {trainStates.map(tState => {
+                const st = stations[tState.stIdx];
+                const c = TRAIN_COLORS[tState.colorIdx];
+                const pct = Math.round(tState.progress * 100);
+                return (
+                  <div key={tState.id} className={`flex-shrink-0 rounded-xl px-2 py-1 border flex items-center gap-1.5 ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-50 border-zinc-200'}`}>
+                    <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ background: tState.phase === 'stopped' ? '#FFD600' : c.solid }} />
+                    <div className="min-w-0 text-[8px]">
+                      <p className="font-black truncate">{t('map_train')} {tState.num}</p>
+                      <p className="text-zinc-400 font-bold">{tState.phase === 'stopped' ? `🚉 ${st?.code || ''}` : `🚆 → ${stations[tState.nextIdx]?.code || ''}`} ({pct}%)</p>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           </div>
         )}
 
-        {/* Simulation Banner */}
-        {showDisclaimer && (
-          <div className="absolute bottom-4 left-4 right-4 md:right-auto backdrop-blur-md bg-zinc-900/80 border border-amber-500/30 rounded-xl p-3 shadow-lg max-w-sm z-[1000] flex items-start gap-3">
-            <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={18} />
-            <p className="text-xs text-zinc-200 leading-snug pr-4">
-              <strong className="text-amber-500">{t('aviso_simulacion').split(':')[0]}:</strong> {t('map_sim_warning').split(':').slice(1).join(':').trim()}
-            </p>
-            <button onClick={() => setShowDisclaimer(false)} className="absolute top-2 right-2 text-zinc-400 hover:text-white">
-              <X size={14} />
+        {/* Floating Expandable: Layers Panel */}
+        {isLayersOpen && (
+          <div className={`pointer-events-auto self-end p-2.5 rounded-2xl backdrop-blur-xl border shadow-2xl popup-in flex flex-col gap-1.5 max-w-[210px] ${dark ? 'bg-zinc-950/95 border-zinc-800' : 'bg-white/95 border-zinc-200'}`}>
+            <div className="flex justify-between items-center px-1 pb-1 mb-1 border-b border-zinc-500/20">
+              <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Filtro de Capas</span>
+              <button onClick={() => setIsLayersOpen(false)} className="text-zinc-400 text-xs hover:text-white">✕</button>
+            </div>
+            <button
+              onClick={() => setLayers(l => ({...l, cierres: !l.cierres}))}
+              className={`px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider text-left transition-colors border flex items-center justify-between ${layers.cierres ? (dark ? 'bg-red-950/40 text-red-400 border-red-500/40' : 'bg-red-50 text-red-700 border-red-300') : (dark ? 'bg-zinc-900 text-zinc-500 border-zinc-800' : 'bg-zinc-100 text-zinc-400 border-zinc-200')}`}
+            >
+              <span>🔴 {t('map_active_closures')}</span>
+              <span>{layers.cierres ? '✓' : ''}</span>
+            </button>
+            <button
+              onClick={() => setLayers(l => ({...l, desvios: !l.desvios}))}
+              className={`px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider text-left transition-colors border flex items-center justify-between ${layers.desvios ? (dark ? 'bg-green-950/40 text-green-400 border-green-500/40' : 'bg-green-50 text-green-700 border-green-300') : (dark ? 'bg-zinc-900 text-zinc-500 border-zinc-800' : 'bg-zinc-100 text-zinc-400 border-zinc-200')}`}
+            >
+              <span>🟢 {t('map_alternate_routes')}</span>
+              <span>{layers.desvios ? '✓' : ''}</span>
+            </button>
+            <button
+              onClick={() => setLayers(l => ({...l, obras: !l.obras}))}
+              className={`px-2.5 py-1.5 rounded-xl text-[9px] font-black uppercase tracking-wider text-left transition-colors border flex items-center justify-between ${layers.obras ? (dark ? 'bg-amber-950/40 text-amber-400 border-amber-500/40' : 'bg-amber-50 text-amber-700 border-amber-300') : (dark ? 'bg-zinc-900 text-zinc-500 border-zinc-800' : 'bg-zinc-100 text-zinc-400 border-zinc-200')}`}
+            >
+              <span>🚧 {t('map_stations_under_construction')}</span>
+              <span>{layers.obras ? '✓' : ''}</span>
             </button>
           </div>
         )}
 
-        {/* Legend */}
-        <div className={`absolute top-4 left-4 p-3 rounded-2xl shadow-xl border z-[50] text-[10px] font-black uppercase space-y-2.5 backdrop-blur-md ${dark ? 'bg-zinc-900/95 text-zinc-200 border-zinc-700' : 'bg-white/95 text-zinc-900 border-zinc-200'}`}>
-          <div className="flex items-center gap-2.5"><div className="w-3 h-3 bg-[#2D8B3C] rounded-full flex-shrink-0" /><span>{t('map_active_work')}</span></div>
-          <div className="flex items-center gap-2.5"><div className="w-3 h-3 bg-[#FFD600] rounded-full flex-shrink-0" /><span>{t('map_alert')}</span></div>
-          <div className="flex items-center gap-2.5"><div className="w-3 h-3 bg-[#B30000] rounded-full flex-shrink-0" /><span>{t('map_closure')}</span></div>
-          {trainStates.length > 0 && (
-            <div className={`flex items-center gap-2.5 border-t pt-2.5 ${dark ? 'border-zinc-700' : 'border-zinc-200'}`}>
-              <div className="w-3 h-3 bg-gradient-to-br from-[#B30000] to-[#E53935] rounded-full animate-pulse flex-shrink-0" />
-              <span>{trainStates.length} {trainStates.length === 1 ? t('map_train') : t('map_trains')}</span>
+        {/* Floating Expandable: Legend Panel */}
+        {isLegendOpen && (
+          <div className={`pointer-events-auto self-end p-3 rounded-2xl backdrop-blur-xl border shadow-2xl popup-in text-[9px] font-black uppercase space-y-2 max-w-[200px] ${dark ? 'bg-zinc-950/95 text-zinc-200 border-zinc-800' : 'bg-white/95 text-zinc-900 border-zinc-200'}`}>
+            <div className="flex justify-between items-center pb-1 border-b border-zinc-500/20">
+              <span className="text-[9px] font-black uppercase tracking-widest text-zinc-400">Convenciones</span>
+              <button onClick={() => setIsLegendOpen(false)} className="text-zinc-400 text-xs hover:text-white">✕</button>
             </div>
-          )}
-        </div>
-
-        {/* ── INTERACTIVE STATION POPUP ── */}
-        {selectedStation && (
-          <StationPopup
-            station={selectedStation}
-            onClose={() => setSelectedStation(null)}
-            onShowDetail={onShowDetail}
-            dark={dark}
-          />
+            <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 bg-[#2D8B3C] rounded-full flex-shrink-0" /><span>{t('map_active_work')}</span></div>
+            <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 bg-[#FFD600] rounded-full flex-shrink-0" /><span>{t('map_alert')}</span></div>
+            <div className="flex items-center gap-2"><div className="w-2.5 h-2.5 bg-[#B30000] rounded-full flex-shrink-0" /><span>{t('map_closure')}</span></div>
+            <div className="flex items-center gap-2 pt-1 border-t border-zinc-500/20">
+              <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-pulse flex-shrink-0" />
+              <span>{trainStates.length} {t('map_trains')}</span>
+            </div>
+          </div>
         )}
       </div>
+
+      {/* ── BOTTOM OVERLAYS: SIMULATION DISCLAIMER / CLOSURES / BOTTOM SHEET ── */}
+      
+      {/* Simulation Banner (Compact Pill Bottom Left) */}
+      {showDisclaimer && (
+        <div className="absolute bottom-4 left-3 right-3 sm:right-auto z-[60] backdrop-blur-xl bg-zinc-950/85 border border-amber-500/40 rounded-2xl p-2.5 sm:p-3 shadow-xl max-w-sm flex items-start gap-2 text-white">
+          <AlertTriangle className="text-amber-500 shrink-0 mt-0.5" size={15} />
+          <p className="text-[10px] sm:text-xs text-zinc-200 leading-tight pr-3 break-words">
+            <strong className="text-amber-400">{t('aviso_simulacion').split(':')[0]}:</strong> {t('map_sim_warning').split(':').slice(1).join(':').trim()}
+          </p>
+          <button onClick={() => setShowDisclaimer(false)} className="text-zinc-400 hover:text-white flex-shrink-0">
+            <X size={13} />
+          </button>
+        </div>
+      )}
+
+      {/* Cierres Popup Overlay */}
+      {selectedClosure && (
+        <div className={`absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-[70] w-[90%] max-w-xs backdrop-blur-xl border rounded-2xl p-4 shadow-2xl popup-in ${dark ? 'bg-zinc-900/95 border-zinc-700' : 'bg-white/95 border-zinc-200'}`}>
+          <button onClick={() => setSelectedClosure(null)} className={`absolute top-3 right-3 ${dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'}`}><X size={16}/></button>
+          <h3 className={`font-black text-xs sm:text-sm mb-1 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(selectedClosure.name)}</h3>
+          <p className={`text-[10px] sm:text-xs mb-3 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>{t(selectedClosure.desc)}</p>
+          <div className="space-y-1.5 text-[9px] font-bold uppercase tracking-widest">
+            <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_start')}</span><span className={dark ? 'text-zinc-200' : 'text-zinc-700'}>{selectedClosure.date}</span></div>
+            <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_schedule')}</span><span className={dark ? 'text-zinc-200' : 'text-zinc-700'}>{selectedClosure.time}</span></div>
+            <div className="flex justify-between"><span className={dark ? 'text-zinc-500' : 'text-zinc-400'}>{t('map_detour')}</span><span className="text-[#2D8B3C] font-black">{t(selectedClosure.detour)}</span></div>
+          </div>
+        </div>
+      )}
+
+      {/* ── INTERACTIVE STATION POPUP / BOTTOM SHEET ── */}
+      {selectedStation && (
+        <StationPopup
+          station={selectedStation}
+          onClose={() => setSelectedStation(null)}
+          onShowDetail={onShowDetail}
+          dark={dark}
+        />
+      )}
     </div>
-  )
+  );
 };
 
 // ── NEWSCARD ─────────────────────────────────────────────────────────
@@ -1784,7 +2357,7 @@ const NewsCard = ({ n, saved, onSave, onShare, onShowDetail, dark }) => {
   const { t } = useI18n();
   return (
   <div
-    className={`rounded-3xl overflow-hidden border shadow-sm flex flex-col cursor-pointer group transition-all duration-300 hover:-translate-y-0.5 ${
+    className={`w-full max-w-full rounded-3xl overflow-hidden border shadow-sm flex flex-col cursor-pointer group transition-all duration-300 hover:-translate-y-0.5 ${
       dark ? 'bg-zinc-900 border-zinc-700 hover:border-zinc-600' : 'bg-white border-zinc-200 hover:border-zinc-300'
     }`}
     onClick={() => onShowDetail(n)}
@@ -1807,17 +2380,17 @@ const NewsCard = ({ n, saved, onSave, onShare, onShowDetail, dark }) => {
       )}
     </div>
     {/* Contenido */}
-    <div className="flex flex-col flex-1 p-4 justify-between">
+    <div className="flex flex-col flex-1 p-3.5 sm:p-4 justify-between min-w-0">
       <div>
-        <div className="flex items-center gap-2 mb-2">
+        <div className="flex items-center gap-2 mb-2 flex-wrap">
           <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
             n.urgency === 'Alta' ? 'bg-[#B30000] text-white' : 'bg-[#FFD600] text-zinc-900'
           }`}>{n.category}</span>
         </div>
-        <h4 className={`font-black italic text-base leading-tight line-clamp-2 ${
+        <h4 className={`font-black italic text-base leading-tight line-clamp-2 break-words ${
           dark ? 'text-white' : 'text-zinc-900'
         }`}>{t(n.titleKey, n.title || 'Título de la Noticia')}</h4>
-        <p className={`text-xs font-medium leading-relaxed line-clamp-2 mt-1 ${
+        <p className={`text-xs font-medium leading-relaxed line-clamp-2 mt-1 break-words ${
           dark ? 'text-zinc-400' : 'text-zinc-600'
         }`}>{t(n.desc)}</p>
       </div>
@@ -1829,6 +2402,7 @@ const NewsCard = ({ n, saved, onSave, onShare, onShowDetail, dark }) => {
         <div className="flex gap-1.5" onClick={e => e.stopPropagation()}>
           <button
             onClick={() => onSave(n)}
+            aria-label="Guardar noticia"
             className={`p-1.5 rounded-xl border shadow-sm active:scale-95 transition-all ${
               saved.some(s => (s.title || s.name) === (n.title || n.name))
                 ? 'bg-[#B30000] border-[#B30000] text-white'
@@ -1837,6 +2411,7 @@ const NewsCard = ({ n, saved, onSave, onShare, onShowDetail, dark }) => {
           ><Bookmark size={13} className={saved.some(s => (s.title || s.name) === (n.title || n.name)) ? 'fill-current' : ''} /></button>
           <button
             onClick={onShare}
+            aria-label="Compartir noticia"
             className={`p-1.5 rounded-xl border shadow-sm active:scale-95 transition-transform ${
               dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-zinc-900'
             }`}
@@ -1852,26 +2427,27 @@ const NewsCard = ({ n, saved, onSave, onShare, onShowDetail, dark }) => {
 const JobsSection = ({ dark, onSave, onShare, saved }) => {
   const { t } = useI18n();
   const { convocatoria, perfiles, pasos, contacto } = empleoData;
+  const [isPortalModalOpen, setIsPortalModalOpen] = useState(false);
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 w-full max-w-full">
 
       {/* Banner de convocatoria */}
-      <div className={`rounded-3xl p-5 border shadow-sm ${
+      <div className={`w-full max-w-full rounded-3xl p-4 sm:p-5 border shadow-sm ${
         dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'
       }`}>
-        <div className="flex items-start gap-4">
+        <div className="flex flex-col sm:flex-row items-start gap-3 sm:gap-4">
           <div className="w-12 h-12 bg-gradient-to-br from-[#2D8B3C] to-[#1a5c26] rounded-2xl flex items-center justify-center flex-shrink-0 shadow-md">
             <Briefcase size={22} className="text-white" />
           </div>
-          <div className="flex-1">
+          <div className="flex-1 min-w-0">
             <span className={`text-[8px] font-black uppercase tracking-[0.2em] px-2 py-0.5 rounded-full border inline-block mb-2 ${
                 dark ? 'text-[#2D8B3C] border-[#2D8B3C]/40 bg-green-950/30' : 'text-[#2D8B3C] border-[#2D8B3C]/30 bg-green-50'
               }`}>{t('jobs_official_call')}</span>
-              <h3 className={`font-black italic text-lg leading-tight ${
+              <h3 className={`font-black italic text-base sm:text-lg leading-tight break-words ${
                 dark ? 'text-white' : 'text-zinc-900'
               }`}>{t('jobs_convocatoria_title')}</h3>
-              <p className={`text-xs font-medium mt-1 ${
+              <p className={`text-xs font-medium mt-1 leading-relaxed break-words ${
                 dark ? 'text-zinc-400' : 'text-zinc-600'
               }`}>{t('jobs_convocatoria_desc')}</p>
               <div className="flex flex-wrap gap-2 mt-3">
@@ -1887,7 +2463,7 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
       </div>
 
       {/* Perfiles de vacantes */}
-      <div className={`rounded-3xl p-5 border shadow-sm ${
+      <div className={`w-full max-w-full rounded-3xl p-4 sm:p-5 border shadow-sm ${
         dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'
       }`}>
         <h4 className={`font-black italic text-base mb-4 ${
@@ -1898,17 +2474,17 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
             const jobIds = ['operacion', 'mantenimiento', 'ingenieria', 'atencion', 'seguridad'];
             const jobId = jobIds[i];
             return (
-            <div key={i} className={`rounded-2xl p-4 border transition-all ${
+            <div key={i} className={`w-full rounded-2xl p-3.5 sm:p-4 border transition-all ${
               dark ? 'bg-zinc-800 border-zinc-700' : 'bg-zinc-50 border-zinc-200'
             }`}>
-              <div className="flex items-center justify-between mb-2">
-                <div className="flex items-center gap-2">
-                  <span className="text-lg">{p.icono}</span>
-                  <span className={`font-black text-sm ${
+              <div className="flex items-center justify-between mb-2 flex-wrap gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="text-lg flex-shrink-0">{p.icono}</span>
+                  <span className={`font-black text-xs sm:text-sm truncate ${
                     dark ? 'text-white' : 'text-zinc-900'
                   }`}>{t(`jobs_${jobId}_title`)}</span>
                 </div>
-                <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full text-white" style={{ backgroundColor: p.color }}>
+                <span className="text-[9px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full text-white flex-shrink-0" style={{ backgroundColor: p.color }}>
                   {p.vacantes} {t('badges_vacantes')}
                 </span>
               </div>
@@ -1916,7 +2492,7 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
                 dark ? 'text-zinc-400' : 'text-zinc-600'
               }`}>
                 {p.requisitos.map((r, j) => (
-                  <li key={j} className="text-xs font-medium flex items-start gap-1.5">
+                  <li key={j} className="text-xs font-medium flex items-start gap-1.5 break-words">
                     <span className="mt-0.5 flex-shrink-0" style={{ color: p.color }}>▸</span>{t(`jobs_${jobId}_req${j+1}`)}
                   </li>
                 ))}
@@ -1927,7 +2503,7 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
       </div>
 
       {/* Pasos para aplicar */}
-      <div className={`rounded-3xl p-5 border shadow-sm ${
+      <div className={`w-full max-w-full rounded-3xl p-4 sm:p-5 border shadow-sm ${
         dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'
       }`}>
         <h4 className={`font-black italic text-base mb-4 flex items-center gap-2 ${
@@ -1937,11 +2513,11 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
           {pasos.map((paso) => (
             <div key={paso.paso} className="flex gap-3">
               <div className="w-7 h-7 rounded-full bg-[#2D8B3C] text-white flex items-center justify-center flex-shrink-0 text-[11px] font-black mt-0.5">{paso.paso}</div>
-              <div>
+              <div className="min-w-0">
                 <p className={`font-black text-sm ${
                   dark ? 'text-white' : 'text-zinc-900'
                 }`}>{t('jobs_step_' + paso.paso + '_title')}</p>
-                <p className={`text-xs font-medium mt-0.5 leading-relaxed ${
+                <p className={`text-xs font-medium mt-0.5 leading-relaxed break-words ${
                   dark ? 'text-zinc-400' : 'text-zinc-600'
                 }`}>{t('jobs_step_' + paso.paso + '_desc')}</p>
               </div>
@@ -1951,7 +2527,7 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
       </div>
 
       {/* Links de contacto / portales */}
-      <div className={`rounded-3xl p-5 border shadow-sm ${
+      <div className={`w-full max-w-full rounded-3xl p-4 sm:p-5 border shadow-sm ${
         dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'
       }`}>
         <h4 className={`font-black italic text-base mb-4 ${
@@ -1960,35 +2536,50 @@ const JobsSection = ({ dark, onSave, onShare, saved }) => {
         <div className="space-y-2">
           {contacto.map((c, i) => {
             const portalKeys = ['opportunity', 'secretary', 'metro'];
+            const isOportunidades = (c.nombre && c.nombre.includes('Oportunidades')) || i === 0;
+
             return (
-            <a
-              key={i}
-              href={c.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`flex items-center gap-3 p-3 rounded-2xl border transition-all group ${
-                dark
-                  ? 'bg-zinc-800 border-zinc-700 hover:border-[#2D8B3C]/60 hover:bg-zinc-750'
-                  : 'bg-zinc-50 border-zinc-200 hover:border-[#2D8B3C]/40 hover:bg-green-50'
-              }`}
-            >
-              <span className="text-xl flex-shrink-0">{c.icon}</span>
-              <span className={`text-sm font-black flex-1 ${
-                dark ? 'text-zinc-200 group-hover:text-white' : 'text-zinc-700 group-hover:text-zinc-900'
-              }`}>{t('jobs_portal_' + portalKeys[i])}</span>
-              <ExternalLink size={14} className={dark ? 'text-zinc-500 group-hover:text-[#2D8B3C]' : 'text-zinc-400 group-hover:text-[#2D8B3C]'} />
-            </a>
-          )})}
+              <a
+                key={i}
+                id={isOportunidades ? 'portal-oportunidades-link' : undefined}
+                href={c.url}
+                onClick={(e) => {
+                  if (isOportunidades) {
+                    e.preventDefault();
+                    setIsPortalModalOpen(true);
+                  }
+                }}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`flex items-center gap-3 p-3 rounded-2xl border transition-all group ${
+                  dark
+                    ? 'bg-zinc-800 border-zinc-700 hover:border-[#2D8B3C]/60 hover:bg-zinc-750'
+                    : 'bg-zinc-50 border-zinc-200 hover:border-[#2D8B3C]/40 hover:bg-green-50'
+                }`}
+              >
+                <span className="text-xl flex-shrink-0">{c.icon}</span>
+                <span className={`text-xs sm:text-sm font-black flex-1 truncate ${
+                  dark ? 'text-zinc-200 group-hover:text-white' : 'text-zinc-700 group-hover:text-zinc-900'
+                }`}>{t('jobs_portal_' + portalKeys[i])}</span>
+                <ExternalLink size={14} className={dark ? 'text-zinc-500 group-hover:text-[#2D8B3C]' : 'text-zinc-400 group-hover:text-[#2D8B3C]'} />
+              </a>
+            );
+          })}
         </div>
       </div>
+
+      {/* Simulated Modal for Portal de Empleo Distrital */}
+      <PortalEmpleoModal
+        isOpen={isPortalModalOpen}
+        onClose={() => setIsPortalModalOpen(false)}
+        dark={dark}
+      />
     </div>
   );
 };
 
 const NoticiasTab = ({ saved, onSave, onShare, onShowDetail, scrollToJob, setScrollToJob, dark }) => {
-  const { t, lang, setLang } = useI18n();
-
-  const [activeFilter, setActiveFilter] = useState('todos');
+  const { t } = useI18n();
   const jobRef = useRef(null);
 
   useEffect(() => {
@@ -1998,142 +2589,16 @@ const NoticiasTab = ({ saved, onSave, onShare, onShowDetail, scrollToJob, setScr
     }
   }, [scrollToJob, setScrollToJob]);
 
-  const FILTERS = ['todos', 'Movilidad', 'Obras', 'Comercio'];
-
-  const enriched = [
-    { ...NEWS[0], category: t('movilidad'), readMin: 3, localidad: 'Kennedy – Tramo 1', isLive: true },
-    { ...NEWS[1], category: t('movilidad'), readMin: 2, localidad: 'Caracas Central' },
-    { ...NEWS[2], category: 'Comercio',  readMin: 2, localidad: 'Kennedy – Calle 72' },
-  ];
-
-  const filtered = activeFilter === 'todos'
-    ? enriched
-    : enriched.filter(n => n.category === activeFilter);
-
-  const [hero, ...rest] = filtered;
-
   return (
     <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
-
-      {/* ── CABECERA EDITORIAL ── */}
-      <div className="px-2 mt-2 flex items-end justify-between">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <span className={`text-[8px] font-black uppercase tracking-[0.22em] px-2 py-0.5 rounded-full border ${
-              dark ? 'text-[#B30000] border-[#B30000]/40 bg-red-950/30' : 'text-[#B30000] border-[#B30000]/30 bg-red-50'
-            }`}>Bogotá Live Feed</span>
-          </div>
-          <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
-            {t('news_title_part1')}<br /><span className="text-[#B30000]">{t('news_title_part2')}</span>
-          </h2>
-        </div>
-        {/* Filtros por categoría */}
-        <div className={`flex gap-1 p-1 rounded-xl ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-          {FILTERS.map(f => (
-            <button
-              key={f}
-              onClick={() => setActiveFilter(f)}
-              className={`px-2.5 py-1 rounded-lg text-[9px] font-black uppercase tracking-widest transition-all ${
-                activeFilter === f
-                  ? 'bg-[#B30000] text-white shadow-md'
-                  : dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'
-              }`}
-            >{f === 'todos' ? t('filter_all') : t('filter_' + f.toLowerCase())}</button>
-          ))}
-        </div>
-      </div>
-
-      {/* ── BENTO GRID ── */}
-      {filtered.length === 0 ? (
-        <div className={`rounded-3xl p-10 text-center border ${dark ? 'bg-zinc-900 border-zinc-800 text-zinc-500' : 'bg-zinc-50 border-zinc-200 text-zinc-400'}`}>
-          <p className="font-black text-sm uppercase tracking-widest">{t('news_empty')}</p>
-        </div>
-      ) : (
-        <div className="grid gap-4">
-
-          {/* TARJETA HERO — noticia principal (formato grande) */}
-          {hero && (
-            <div
-              className={`rounded-3xl overflow-hidden border shadow-lg flex flex-col md:flex-row cursor-pointer group transition-all duration-300 hover:-translate-y-0.5 ${
-                dark ? 'bg-zinc-900 border-zinc-700 hover:border-zinc-600' : 'bg-white border-zinc-200 hover:border-zinc-300'
-              }`}
-              onClick={() => onShowDetail(hero)}
-            >
-              {/* Imagen */}
-              <div className="relative h-56 md:h-auto md:w-[45%] flex-shrink-0 overflow-hidden">
-                <img src={hero.img} className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105" alt={hero.title}
-                  onError={e => { e.target.parentElement.style.display = 'none'; }} />
-                <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent md:bg-gradient-to-r md:from-transparent md:to-black/50" />
-
-                {/* EN VIVO badge */}
-                {hero.isLive && (
-                  <div className="absolute top-3 left-3 flex items-center gap-1.5 bg-[#B30000] text-white px-2.5 py-1 rounded-full">
-                    <span className="w-2 h-2 bg-white rounded-full flex-shrink-0 live-dot" />
-                    <span className="text-[9px] font-black uppercase tracking-widest">{t('news_live')}</span>
-                  </div>
-                )}
-
-                {/* Localidad */}
-                <div className="absolute bottom-3 left-3">
-                  <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-1 rounded-lg backdrop-blur-sm border ${
-                    dark ? 'bg-zinc-900/70 border-zinc-700 text-zinc-300' : 'bg-white/80 border-white/60 text-zinc-700'
-                  }`}>
-                    📍 {hero.localidad}
-                  </span>
-                </div>
-              </div>
-
-              {/* Contenido */}
-              <div className="flex flex-col justify-between p-5 flex-1">
-                <div>
-                  <div className="flex items-center gap-2 mb-3">
-                    <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full ${
-                      hero.urgency === 'Alta' ? 'bg-[#B30000] text-white' : 'bg-[#FFD600] text-zinc-900'
-                    }`}>{hero.type === 'breaking' ? `🔴 ${t('ultima_hora')}` : '📰 Actualidad'}</span>
-                    <span className={`text-[8px] font-black uppercase tracking-widest px-2 py-0.5 rounded-full border ${
-                      dark ? 'border-zinc-700 bg-zinc-800 text-zinc-400' : 'border-zinc-200 bg-zinc-100 text-zinc-500'
-                    }`}>{hero.category}</span>
-                  </div>
-                  <h3 className={`font-black italic text-2xl mb-3 leading-tight ${
-                    dark ? 'text-white' : 'text-zinc-900'
-                  }`}>{t(hero.titleKey, hero.title || 'Título de la Noticia')}</h3>
-                  <p className={`text-sm font-medium leading-relaxed line-clamp-3 ${
-                    dark ? 'text-zinc-400' : 'text-zinc-600'
-                  }`}>{t(hero.desc)}</p>
-                </div>
-
-                <div className="flex items-center justify-between mt-4 pt-4 border-t" style={{ borderColor: dark ? '#27272a' : '#e4e4e7' }}>
-                  <div className="flex items-center gap-3">
-                    <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{hero.date}</span>
-                    <span className={`text-[9px] font-bold ${dark ? 'text-zinc-600' : 'text-zinc-400'}`}>· {hero.readMin} {t("news_read")}</span>
-                  </div>
-                  <div className="flex gap-2" onClick={e => e.stopPropagation()}>
-                    <button onClick={() => onSave(hero)}
-                      className={`p-2 rounded-xl border shadow-sm active:scale-95 transition-all ${
-                        saved.some(s => (s.title||s.name)===(hero.title||hero.name))
-                          ? 'bg-[#B30000] border-[#B30000] text-white'
-                          : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-zinc-900'
-                      }`}
-                    ><Bookmark size={15} className={saved.some(s => (s.title||s.name)===(hero.title||hero.name)) ? 'fill-current' : ''} /></button>
-                    <button onClick={onShare}
-                      className={`p-2 rounded-xl border shadow-sm active:scale-95 transition-transform ${
-                        dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-zinc-900'
-                      }`}
-                    ><Share2 size={15} /></button>
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* TARJETAS SECUNDARIAS */}
-          {rest.length > 0 && (
-            <div className="grid md:grid-cols-2 gap-4">
-              {rest.map(n => <NewsCard key={n.id} n={n} saved={saved} onSave={onSave} onShare={onShare} onShowDetail={onShowDetail} dark={dark} />)}
-            </div>
-          )}
-        </div>
-      )}
+      {/* ── MÓDULO OFICIAL DE NOTICIAS CON FILTROS, BÚSQUEDA Y SKELETONS ── */}
+      <NewsFeed 
+        dark={dark} 
+        onShowDetail={onShowDetail} 
+        saved={saved} 
+        onSave={onSave} 
+        onShare={onShare} 
+      />
 
       {/* ── PORTAL DE EMPLEO ── */}
       <div ref={jobRef} className="scroll-mt-28">
@@ -2156,12 +2621,15 @@ const EstadoTab = ({ dark }) => {
   const { t, lang, setLang } = useI18n();
 
   const [selectedLoc, setSelectedLoc] = useState('Bosa');
-  const AVANCE = 77.53;
+  const AVANCE = INDICADORES_L1MB.avanceGeneral.ejecutado;
+  const PROGRAMADO = INDICADORES_L1MB.avanceGeneral.programado;
+  const SPI = INDICADORES_L1MB.avanceGeneral.spi;
+
   const FRENTES = [
-    { name: t('patio_taller'), pct: 91, color: '#2D8B3C', icon: '🏭' },
-    { name: t('viaducto'), pct: 30, color: '#B30000', icon: '🌉' },
-    { name: t('consolidacion_suelos'), pct: 45, color: '#1565C0', icon: '⛏️' },
-    { name: t('estaciones'), pct: 25, color: '#FFD600', icon: '🚉' },
+    { name: 'Patio Taller', pct: INDICADORES_L1MB.patioTaller.avancePct, color: '#2D8B3C', icon: '🏭', detail: `${INDICADORES_L1MB.patioTaller.unidadesTerminadas} Unidades Terminadas` },
+    { name: 'Viaducto Elevado', pct: INDICADORES_L1MB.viaducto.avancePct, color: '#B30000', icon: '🌉', detail: `${INDICADORES_L1MB.viaducto.vigasLanzadorasActivas} Vigas Lanzadoras en operación` },
+    { name: 'Intercambiador Cll 72', pct: INDICADORES_L1MB.intercambiadorCalle72.avancePct, color: '#1565C0', icon: '🔄', detail: INDICADORES_L1MB.intercambiadorCalle72.estado },
+    { name: 'Material Rodante & Vías', pct: 68, color: '#FFD600', icon: '🚆', detail: `${INDICADORES_L1MB.materialRodanteVias.viaEnPlacaInstaladaM} m de vía instalada` },
   ];
   const LOCALIDADES = {
     'Bosa': { pct: 88, desc: t("loc_desc_bosa"), img: '/Corredor central.jfif' },
@@ -2175,52 +2643,48 @@ const EstadoTab = ({ dark }) => {
   const dashOffset = circumference - (circumference * AVANCE / 100);
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 w-full max-w-full">
       <div className="px-2 mt-2">
-        <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('status_obra').split(' ')[0]} de<br /><span className="text-[#B30000]">{t('status_obra').split(' ').slice(1).join(' ')}</span></h2>
+        <h2 className={`text-2xl sm:text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('status_obra').split(' ')[0]} de<br /><span className="text-[#B30000]">{t('status_obra').split(' ').slice(1).join(' ')}</span></h2>
       </div>
 
-      {/* Medidor circular de avance general */}
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+      {/* Medidor circular de avance general oficial */}
+      <div className={`w-full max-w-full rounded-[2rem] p-5 sm:p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
         <div className="flex flex-col items-center">
-          <svg width="160" height="160" viewBox="0 0 140 140">
+          <svg width="160" height="160" viewBox="0 0 140 140" className="max-w-full">
             <circle cx="70" cy="70" r="58" fill="none" stroke={dark ? '#27272a' : '#e4e4e7'} strokeWidth="12" />
             <circle cx="70" cy="70" r="58" fill="none" stroke="#B30000" strokeWidth="12" strokeLinecap="round"
               strokeDasharray={circumference} strokeDashoffset={dashOffset}
               transform="rotate(-90 70 70)" style={{ transition: 'stroke-dashoffset 1.5s ease-out' }} />
           </svg>
           <div className="-mt-[108px] mb-[52px] text-center">
-            <span className={`text-4xl font-black ${dark ? 'text-white' : 'text-zinc-900'}`}>{AVANCE}%</span>
-            <p className={`text-[9px] font-black uppercase tracking-widest mt-1 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{t('map_progress')}</p>
+            <span className={`text-3xl sm:text-4xl font-black ${dark ? 'text-white' : 'text-zinc-900'}`}>{AVANCE}%</span>
+            <p className={`text-[9px] font-black uppercase tracking-widest mt-1 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>Ejecutado L1MB</p>
           </div>
-          <p className={`text-[10px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('dash_corte')}</p>
+          
+          <div className="grid grid-cols-2 gap-3 w-full max-w-xs mt-2 text-center">
+            <div className={`p-2 rounded-xl ${dark ? 'bg-zinc-800/70' : 'bg-zinc-50'}`}>
+              <span className={`text-[8px] font-black uppercase block ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Programado</span>
+              <span className={`text-sm font-black ${dark ? 'text-zinc-200' : 'text-zinc-800'}`}>{PROGRAMADO}%</span>
+            </div>
+            <div className={`p-2 rounded-xl ${dark ? 'bg-zinc-800/70' : 'bg-zinc-50'}`}>
+              <span className={`text-[8px] font-black uppercase block ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Desempeño SPI</span>
+              <span className="text-sm font-black text-emerald-500">{SPI}%</span>
+            </div>
+          </div>
+
+          <p className={`text-[9px] font-black uppercase tracking-widest text-center mt-3 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+            Corte Oficial Informe de Gestión EMB 2025-2026
+          </p>
         </div>
       </div>
 
-      {/* Frentes de Trabajo */}
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <h3 className={`font-black italic text-lg mb-5 flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}><Construction size={20} className="text-[#B30000]" /> {t('frentes_trabajo')}</h3>
-        <div className="grid grid-cols-2 gap-4">
-          {FRENTES.map(f => (
-            <div key={f.name} className={`p-4 rounded-2xl border shadow-sm ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-zinc-50 border-zinc-200'}`}>
-              <div className="flex items-center gap-2 mb-3">
-                <span className="text-xl">{f.icon}</span>
-                <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{f.name}</span>
-              </div>
-              <div className="flex items-baseline gap-1 mb-2">
-                <span className="text-2xl font-black" style={{ color: f.color }}>{f.pct}%</span>
-              </div>
-              <div className={`w-full h-2.5 rounded-full overflow-hidden ${dark ? 'bg-zinc-700' : 'bg-zinc-200'}`}>
-                <div className="h-full rounded-full transition-all duration-1000" style={{ width: `${f.pct}%`, backgroundColor: f.color }} />
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
+      {/* ── FRENTES ESPECÍFICOS DE TRABAJO (OFICIAL EMB L1MB) ── */}
+      <IndicadoresAvanceL1MB dark={dark} showSummary={false} showFrentes={true} />
 
       {/* Selector por Localidades */}
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <h3 className={`font-black italic text-lg mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('avance_localidad')}</h3>
+      <div className={`w-full max-w-full rounded-[2rem] p-4 sm:p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <h3 className={`font-black italic text-base sm:text-lg mb-3 sm:mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('avance_localidad')}</h3>
         <div className="flex gap-2 overflow-x-auto no-scroll pb-3">
           {Object.keys(LOCALIDADES).map(name => (
             <button key={name} onClick={() => setSelectedLoc(name)}
@@ -2232,33 +2696,36 @@ const EstadoTab = ({ dark }) => {
 
         {/* Tarjeta de localidad seleccionada */}
         <div className="animate-in fade-in slide-in-from-right-4 duration-300">
-          <div className="relative h-44 rounded-2xl overflow-hidden mb-4">
+          <div className="relative h-40 sm:h-44 rounded-2xl overflow-hidden mb-4">
             <img src={loc.img} className="w-full h-full object-cover" alt={selectedLoc} onError={e => e.target.style.display = 'none'} />
             <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-transparent" />
             <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between">
-              <span className="text-white font-black text-sm uppercase tracking-widest">{t('loc_' + selectedLoc.toLowerCase().replace(' ', '_'))}</span>
-              <span className="text-white font-black text-2xl">{loc.pct}%</span>
+              <span className="text-white font-black text-xs sm:text-sm uppercase tracking-widest">{t('loc_' + selectedLoc.toLowerCase().replace(' ', '_'))}</span>
+              <span className="text-white font-black text-xl sm:text-2xl">{loc.pct}%</span>
             </div>
           </div>
           <div className={`w-full h-3 rounded-full overflow-hidden shadow-inner mb-3 ${dark ? 'bg-zinc-700' : 'bg-zinc-200'}`}>
             <div className="h-full bg-gradient-to-r from-[#B30000] to-[#E53935] rounded-full transition-all duration-700" style={{ width: `${loc.pct}%` }} />
           </div>
-          <p className={`text-sm font-medium leading-relaxed ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>{loc.desc}</p>
+          <p className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>{loc.desc}</p>
         </div>
       </div>
 
       {/* Alertas de Cierres */}
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <h3 className={`font-black italic text-lg mb-4 flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}><AlertTriangle size={20} className="text-[#FFD600]" /> {t('status_closures_active')}</h3>
+      <div className={`w-full max-w-full rounded-[2rem] p-4 sm:p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <h3 className={`font-black italic text-base sm:text-lg mb-3 sm:mb-4 flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}><AlertTriangle size={20} className="text-[#FFD600] flex-shrink-0" /> {t('status_closures_active')}</h3>
         <ul className="space-y-3">
-          <li className="flex gap-3 items-start"><AlertTriangle className="text-[#FFD600] flex-shrink-0 mt-0.5" size={16} /><span className={`text-sm font-medium leading-relaxed ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}><strong>{t('status_caracas')}</strong> {t('status_caracas_desc')}</span></li>
-          <li className="flex gap-3 items-start"><AlertTriangle className="text-[#FFD600] flex-shrink-0 mt-0.5" size={16} /><span className={`text-sm font-medium leading-relaxed ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}><strong>{t('status_primero')}</strong> {t('status_primero_desc')}</span></li>
+          <li className="flex gap-3 items-start"><AlertTriangle className="text-[#FFD600] flex-shrink-0 mt-0.5" size={16} /><span className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}><strong>{t('status_caracas')}</strong> {t('status_caracas_desc')}</span></li>
+          <li className="flex gap-3 items-start"><AlertTriangle className="text-[#FFD600] flex-shrink-0 mt-0.5" size={16} /><span className={`text-xs sm:text-sm font-medium leading-relaxed break-words ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}><strong>{t('status_primero')}</strong> {t('status_primero_desc')}</span></li>
         </ul>
-        <div className={`mt-4 p-4 rounded-2xl border text-sm font-medium ${dark ? 'bg-red-950/30 border-red-800/30 text-red-300' : 'bg-red-50 border-red-200 text-red-800'}`}>
+        <div className={`mt-4 p-3.5 sm:p-4 rounded-2xl border text-xs sm:text-sm font-medium ${dark ? 'bg-red-950/30 border-red-800/30 text-red-300' : 'bg-red-50 border-red-200 text-red-800'}`}>
           <p className={`flex items-center gap-2 mb-1 font-black uppercase tracking-widest text-[10px] ${dark ? 'text-red-400' : 'text-red-700'}`}><Bell size={14} /> {t('status_official_alert')}</p>
-          {t('status_alert_text')}
+          <span className="break-words">{t('status_alert_text')}</span>
         </div>
       </div>
+
+      {/* ── MÓDULO DE INCIDENCIAS VIALES CIUDADANAS Y CIERRES (SUPABASE) ── */}
+      <RoadIncidentsModule dark={dark} />
     </div>
   )
 };
@@ -2378,12 +2845,12 @@ const ForoTab = ({ user, dark }) => {
   const selClass = `w-full border p-4 rounded-2xl focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 text-sm font-semibold appearance-none transition-all ${dark ? 'bg-zinc-800 text-white border-zinc-700' : 'bg-zinc-100 text-zinc-900 border-zinc-300'}`;
 
   return (
-    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-6 animate-in fade-in slide-in-from-bottom-4 duration-500 w-full max-w-full">
       {/* Header */}
-      <div className="px-2 mt-2 flex items-end justify-between">
+      <div className="px-2 mt-2 flex flex-col sm:flex-row items-start sm:items-end justify-between gap-3">
         <div>
-          <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('foro_comunitario').split(' ')[0]}<br /><span className="text-[#B30000]">{t('foro_comunitario').split(' ').slice(1).join(' ')}</span></h2>
-          <p className={`text-xs font-medium mt-1 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('forum_desc')}</p>
+          <h2 className={`text-2xl sm:text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('foro_comunitario').split(' ')[0]}<br /><span className="text-[#B30000]">{t('foro_comunitario').split(' ').slice(1).join(' ')}</span></h2>
+          <p className={`text-xs font-medium mt-1 break-words ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('forum_desc')}</p>
         </div>
         <button
           onClick={() => setShowPostModal(true)}
@@ -2413,9 +2880,9 @@ const ForoTab = ({ user, dark }) => {
       </div>
 
       {/* Posts list */}
-      <div className="space-y-5">
+      <div className="space-y-4 sm:space-y-5 w-full max-w-full">
         {filteredPosts.length === 0 && (
-          <div className={`rounded-[2rem] p-10 text-center border ${dark ? 'bg-zinc-900 border-zinc-800 text-zinc-500' : 'bg-white border-zinc-200 text-zinc-400'}`}>
+          <div className={`rounded-[2rem] p-8 sm:p-10 text-center border ${dark ? 'bg-zinc-900 border-zinc-800 text-zinc-500' : 'bg-white border-zinc-200 text-zinc-400'}`}>
             <p className="text-3xl mb-2">💬</p>
             <p className="font-black text-sm">{t('forum_no_posts')}</p>
           </div>
@@ -2423,27 +2890,29 @@ const ForoTab = ({ user, dark }) => {
         {filteredPosts.map(p => {
           const catInfo = FORUM_CATEGORIES.find(c => c.key === p.category);
           return (
-            <div key={p.id} className={`rounded-[2rem] shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-              <div className="p-5">
+            <div key={p.id} className={`w-full max-w-full rounded-[2rem] shadow-sm border transition-colors overflow-hidden ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+              <div className="p-4 sm:p-5">
                 {/* Post header */}
-                <div className="flex items-center gap-3 mb-4">
-                  <span className={`text-2xl w-11 h-11 flex items-center justify-center rounded-full flex-shrink-0 border-2 border-[#B30000]/40 shadow-sm ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>{p.avatar}</span>
+                <div className="flex items-center gap-3 mb-3 sm:mb-4">
+                  <div className={`w-10 h-10 sm:w-11 sm:h-11 flex items-center justify-center rounded-full flex-shrink-0 border-2 border-[#B30000]/40 shadow-sm overflow-hidden ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
+                    <RenderUserAvatar avatar={p.avatar} size={32} />
+                  </div>
                   <div className="flex-1 min-w-0">
-                    <p className={`font-black text-sm leading-tight truncate ${dark ? 'text-white' : 'text-zinc-900'}`}>{p.user}</p>
+                    <p className={`font-black text-xs sm:text-sm leading-tight truncate ${dark ? 'text-white' : 'text-zinc-900'}`}>{p.user}</p>
                     <p className={`text-[10px] font-black uppercase tracking-widest mt-0.5 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{p.time}</p>
                   </div>
                   {catInfo && (
-                    <span className={`flex-shrink-0 text-[8px] font-black uppercase tracking-widest px-2.5 py-1 rounded-xl border ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400' : 'bg-zinc-50 border-zinc-200 text-zinc-500'}`}>
+                    <span className={`flex-shrink-0 text-[8px] font-black uppercase tracking-widest px-2 sm:px-2.5 py-1 rounded-xl border ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400' : 'bg-zinc-50 border-zinc-200 text-zinc-500'}`}>
                       {catInfo.emoji} {t(catInfo.labelKey).split(' ').slice(1, 3).join(' ')}
                     </span>
                   )}
                 </div>
 
                 {/* Post text */}
-                <p className={`text-sm font-medium leading-relaxed mb-4 ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>{p.text}</p>
+                <p className={`text-xs sm:text-sm font-medium leading-relaxed mb-4 break-words ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>{p.text}</p>
 
                 {/* Reaction buttons */}
-                <div className={`flex items-center gap-2 pt-3 border-t ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
+                <div className={`flex flex-wrap items-center gap-1.5 sm:gap-2 pt-3 border-t ${dark ? 'border-zinc-800' : 'border-zinc-100'}`}>
                   {[
                     { key: 'util', emoji: '👍', labelKey: 'forum_reaction_util' },
                     { key: 'afecta', emoji: '😤', labelKey: 'forum_reaction_afecta' },
@@ -2452,7 +2921,7 @@ const ForoTab = ({ user, dark }) => {
                     <button
                       key={r.key}
                       onClick={() => toggleReaction(p.id, r.key)}
-                      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 border ${p.userReactions[r.key] ? 'bg-[#B30000] text-white border-[#B30000] shadow-md' : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-900'}`}
+                      className={`flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all active:scale-95 border ${p.userReactions[r.key] ? 'bg-[#B30000] text-white border-[#B30000] shadow-md' : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-900'}`}
                     >
                       <span>{r.emoji}</span>
                       <span>{p.reactions[r.key]}</span>
@@ -2461,38 +2930,40 @@ const ForoTab = ({ user, dark }) => {
                   ))}
                   <button
                     onClick={() => toggleComments(p.id)}
-                    className={`ml-auto flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all border ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-900'}`}
+                    className={`ml-auto flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-xl text-[9px] sm:text-[10px] font-black uppercase tracking-wider transition-all border ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-400 hover:text-white' : 'bg-zinc-50 border-zinc-200 text-zinc-500 hover:text-zinc-900'}`}
                   >
-                    💬 {p.comments.length} {t('forum_comments')}
+                    💬 {p.comments.length} <span className="hidden sm:inline">{t('forum_comments')}</span>
                   </button>
                 </div>
               </div>
 
               {/* Comments section */}
               {p.showComments && (
-                <div className={`border-t px-5 pb-5 pt-4 space-y-3 ${dark ? 'border-zinc-800 bg-zinc-800/30' : 'border-zinc-100 bg-zinc-50/50'}`}>
+                <div className={`border-t px-4 sm:px-5 pb-4 sm:pb-5 pt-3 sm:pt-4 space-y-3 ${dark ? 'border-zinc-800 bg-zinc-800/30' : 'border-zinc-100 bg-zinc-50/50'}`}>
                   {p.comments.map(c => (
-                    <div key={c.id} className="flex gap-3 items-start">
-                      <span className={`text-lg w-8 h-8 flex items-center justify-center rounded-full flex-shrink-0 ${dark ? 'bg-zinc-700' : 'bg-white border border-zinc-200'}`}>{c.avatar}</span>
-                      <div className={`flex-1 p-3 rounded-xl text-xs ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-white border border-zinc-200 text-zinc-700'}`}>
+                    <div key={c.id} className="flex gap-2 sm:gap-3 items-start">
+                      <span className={`text-base sm:text-lg w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full flex-shrink-0 ${dark ? 'bg-zinc-700' : 'bg-white border border-zinc-200'}`}>{c.avatar}</span>
+                      <div className={`flex-1 min-w-0 p-2.5 sm:p-3 rounded-xl text-xs ${dark ? 'bg-zinc-800 text-zinc-300' : 'bg-white border border-zinc-200 text-zinc-700'}`}>
                         <p className="font-black mb-0.5">{c.user} <span className={`font-medium ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>· {c.time}</span></p>
-                        <p className="font-medium leading-relaxed">{c.text}</p>
+                        <p className="font-medium leading-relaxed break-words">{c.text}</p>
                       </div>
                     </div>
                   ))}
                   {/* Add comment */}
                   <div className="flex gap-2 mt-3">
-                    <span className={`text-lg w-8 h-8 flex items-center justify-center rounded-full flex-shrink-0 ${dark ? 'bg-zinc-700' : 'bg-white border border-zinc-200'}`}>{user?.avatar || '👤'}</span>
+                    <div className={`w-7 h-7 sm:w-8 sm:h-8 flex items-center justify-center rounded-full flex-shrink-0 overflow-hidden ${dark ? 'bg-zinc-700' : 'bg-white border border-zinc-200'}`}>
+                      <RenderUserAvatar avatar={user?.avatar} size={22} />
+                    </div>
                     <input
                       value={commentTexts[p.id] || ''}
                       onChange={e => setCommentTexts(prev => ({ ...prev, [p.id]: e.target.value }))}
                       onKeyDown={e => e.key === 'Enter' && addComment(p.id)}
                       placeholder={t('forum_add_comment')}
-                      className={`flex-1 border rounded-xl px-4 py-2.5 text-xs font-medium focus:outline-none focus:border-[#B30000] transition-all ${dark ? 'bg-zinc-800 text-white border-zinc-700 placeholder-zinc-500' : 'bg-white text-zinc-900 border-zinc-200 placeholder-zinc-400'}`}
+                      className={`flex-1 min-w-0 border rounded-xl px-3 sm:px-4 py-2 sm:py-2.5 text-xs font-medium focus:outline-none focus:border-[#B30000] transition-all ${dark ? 'bg-zinc-800 text-white border-zinc-700 placeholder-zinc-500' : 'bg-white text-zinc-900 border-zinc-200 placeholder-zinc-400'}`}
                     />
                     <button
                       onClick={() => addComment(p.id)}
-                      className="bg-[#B30000] text-white px-3 py-2 rounded-xl text-xs font-black active:scale-95 transition-transform"
+                      className="bg-[#B30000] text-white px-3 py-2 rounded-xl text-xs font-black active:scale-95 transition-transform flex-shrink-0"
                     >
                       {t('forum_reply')}
                     </button>
@@ -2506,10 +2977,10 @@ const ForoTab = ({ user, dark }) => {
 
       {/* New Post Modal */}
       {showPostModal && (
-        <div className="fixed inset-0 z-[200] bg-zinc-900/70 backdrop-blur-md flex items-end justify-center p-4">
-          <div className={`w-full max-w-lg rounded-[2rem] p-6 shadow-2xl border popup-in ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+        <div className="fixed inset-0 z-[300] bg-zinc-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-3 sm:p-4 pb-24 sm:pb-6">
+          <div className={`w-full max-w-lg rounded-[2rem] p-5 sm:p-6 shadow-2xl border popup-in max-h-[85vh] overflow-y-auto mb-2 ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
             <div className="flex justify-between items-center mb-5">
-              <h3 className={`font-black text-xl italic ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('forum_new_post_title')}</h3>
+              <h3 className={`font-black text-lg sm:text-xl italic ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('forum_new_post_title')}</h3>
               <button onClick={() => { setShowPostModal(false); setCategoryError(false); }} className={`w-8 h-8 flex items-center justify-center rounded-full ${dark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100'}`}>✕</button>
             </div>
 
@@ -2557,18 +3028,59 @@ const ForoTab = ({ user, dark }) => {
   )
 };
 
-const PerfilTab = ({ user, setUser, dark, toggleDark, saved, onShowDetail, onSave, onShare, onLogout }) => {
+const PerfilTab = ({ user, setUser, dark, toggleDark, saved, onShowDetail, onSave, onShare, onLogout, onNavigate, onReportIncident }) => {
   const { t, lang, setLang } = useI18n();
+  const { userProfile, updateProfile, updateFavorites } = useAuth();
 
-  const [editName, setEditName] = useState(user?.name || '');
-  const [editAvatar, setEditAvatar] = useState(user?.avatar || '👤');
+  const [editName, setEditName] = useState(user?.name || userProfile?.name || '');
+  const [editAvatar, setEditAvatar] = useState(user?.avatar || userProfile?.avatar || '👤');
+  const [saving, setSaving] = useState(false);
   const avatars = ['👤', '👨🏽‍💻', '👩🏻‍🔧', '🚆', '🚌', '🦺', '👷🏽', '🚲'];
 
-  const handleSave = () => {
+  const estacionesLinea1 = [
+    'Patio Taller Bosa', 'Av. Villavicencio', 'Av. Primero de Mayo',
+    'Av. Boyacá', 'Américas', 'Av. Las Américas', 'Calle 1 / Caracas',
+    'Calle 10 / Caracas', 'Av. Jiménez', 'Calle 26', 'Calle 39',
+    'Calle 45', 'Calle 53', 'Calle 63', 'Calle 72'
+  ];
+
+  const currentFavorites = user?.estaciones_favoritas || userProfile?.estaciones_favoritas || ['Portal Américas', 'Calle 72', 'Av. Primero de Mayo'];
+
+  const handleSave = async () => {
+    setSaving(true);
     const updated = { ...user, name: editName, avatar: editAvatar };
     setUser(updated);
     localStorage.setItem('urbanGoUser', JSON.stringify(updated));
-    alert("¡Perfil actualizado con éxito!");
+    if (!user?.isGuest && updateProfile) {
+      try {
+        await updateProfile({ name: editName, avatar: editAvatar });
+        alert("¡Perfil sincronizado en Supabase ('profiles') con éxito!");
+      } catch (e) {
+        console.warn(e);
+      }
+    } else {
+      alert("¡Perfil de ciudadano actualizado con éxito (Modo Invitado)!");
+    }
+    setSaving(false);
+  };
+
+  const handleToggleStation = async (station) => {
+    let newFavs;
+    if (currentFavorites.includes(station)) {
+      newFavs = currentFavorites.filter(s => s !== station);
+    } else {
+      newFavs = [...currentFavorites, station];
+    }
+    const updated = { ...user, estaciones_favoritas: newFavs };
+    setUser(updated);
+    localStorage.setItem('urbanGoUser', JSON.stringify(updated));
+    if (!user?.isGuest && updateFavorites) {
+      try {
+        await updateFavorites(newFavs);
+      } catch (e) {
+        console.warn(e);
+      }
+    }
   };
 
   return (
@@ -2577,22 +3089,126 @@ const PerfilTab = ({ user, setUser, dark, toggleDark, saved, onShowDetail, onSav
         <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('profile_title_1')}<br /><span className="text-[#B30000]">{t('profile_title_2')}</span></h2>
       </div>
 
-      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <h3 className={`font-black text-lg mb-5 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('editar_perfil')}</h3>
-        <div className="flex justify-center mb-6">
-          <div className={`w-24 h-24 border-4 border-[#B30000] rounded-full flex items-center justify-center text-5xl shadow-inner ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>{editAvatar}</div>
+      {/* Sincronización Supabase Cloud / Modo Invitado Indicator */}
+      {user?.isGuest ? (
+        <div className={`rounded-2xl p-4 border flex items-center justify-between ${
+          dark ? 'bg-zinc-900/90 border-amber-900/50' : 'bg-amber-50/80 border-amber-200'
+        }`}>
+          <div className="flex items-center gap-3">
+            <div className="w-2.5 h-2.5 rounded-full bg-amber-500" />
+            <div>
+              <p className={`text-xs font-black uppercase tracking-wider ${dark ? 'text-amber-400' : 'text-amber-800'}`}>Modo Invitado / Ciudadano</p>
+              <p className={`text-[10px] font-medium ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>Acceso completo a la plataforma sin necesidad de registrarte.</p>
+            </div>
+          </div>
+          <span className="text-xl">🚀</span>
         </div>
-        <div className="flex justify-center gap-2 mb-6 flex-wrap">
-          {avatars.map(a => (
-            <button key={a} onClick={() => setEditAvatar(a)} className={`text-2xl p-2 rounded-xl transition-transform ${editAvatar === a ? `scale-110 shadow-sm ${dark ? 'bg-zinc-700' : 'bg-zinc-200'}` : 'opacity-60 hover:opacity-100'}`}>{a}</button>
-          ))}
+      ) : (
+        <div className={`rounded-2xl p-4 border flex items-center justify-between ${
+          dark ? 'bg-zinc-900/90 border-emerald-900/50' : 'bg-emerald-50/70 border-emerald-200'
+        }`}>
+          <div className="flex items-center gap-3">
+            <div className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-ping" />
+            <div>
+              <p className={`text-xs font-black uppercase tracking-wider ${dark ? 'text-emerald-400' : 'text-emerald-800'}`}>Supabase Cloud Sync Activo</p>
+              <p className={`text-[10px] font-medium ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>Persistencia en tiempo real en la tabla <code className="font-mono font-bold">profiles</code></p>
+            </div>
+          </div>
+          <span className="text-xl">⚡</span>
+        </div>
+      )}
+
+      {/* Accesos Rápidos de Servicios Ciudadanos & Saldo Persistente */}
+      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <div className="flex items-center justify-between mb-4">
+          <h3 className={`font-black text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>Servicios y Trámites</h3>
+          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${
+            dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-100 border-zinc-200 text-zinc-700'
+          }`}>
+            Saldo: ${(userProfile?.saldo ?? user?.saldo ?? 24500).toLocaleString('es-CO')} COP
+          </span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <button
+            onClick={() => onNavigate?.('saldo')}
+            className={`p-4 rounded-2xl border flex items-center gap-3 text-left transition-all active:scale-98 ${dark ? 'bg-zinc-800 border-zinc-700 hover:border-[#B30000]/60 text-white' : 'bg-zinc-50 border-zinc-200 hover:border-[#B30000]/40 text-zinc-900'}`}
+          >
+            <div className="w-10 h-10 rounded-xl bg-[#B30000] text-white flex items-center justify-center text-lg flex-shrink-0 shadow-md">💳</div>
+            <div>
+              <p className="font-black text-xs">Saldo y Recarga Tullave</p>
+              <p className={`text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Sincronizado en Supabase</p>
+            </div>
+          </button>
+
+          <button
+            onClick={() => onReportIncident?.()}
+            className={`p-4 rounded-2xl border flex items-center gap-3 text-left transition-all active:scale-98 ${dark ? 'bg-zinc-800 border-zinc-700 hover:border-amber-500/60 text-white' : 'bg-zinc-50 border-zinc-200 hover:border-amber-500/40 text-zinc-900'}`}
+          >
+            <div className="w-10 h-10 rounded-xl bg-amber-500 text-white flex items-center justify-center text-lg flex-shrink-0 shadow-md">⚠️</div>
+            <div>
+              <p className="font-black text-xs">Reportar Incidencia</p>
+              <p className={`text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Cierres, desvíos y obras</p>
+            </div>
+          </button>
+        </div>
+      </div>
+
+      {/* Estaciones Favoritas Persistentes en Supabase */}
+      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <div className="flex items-center justify-between mb-3">
+          <h3 className={`font-black text-lg flex items-center gap-2 ${dark ? 'text-white' : 'text-zinc-900'}`}>
+            <span>📍</span> Estaciones Favoritas
+          </h3>
+          <span className="text-[10px] font-bold text-amber-500 uppercase tracking-widest">Supabase Sync</span>
+        </div>
+        <p className={`text-xs mb-4 ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+          Selecciona tus estaciones habituales de la Línea 1 para recibir avisos prioritarios de llegada:
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {estacionesLinea1.map(station => {
+            const isFav = currentFavorites.includes(station);
+            return (
+              <button
+                key={station}
+                onClick={() => handleToggleStation(station)}
+                className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all active:scale-95 ${
+                  isFav
+                    ? 'bg-[#B30000] text-white border-[#B30000] shadow-sm'
+                    : dark
+                    ? 'bg-zinc-800 text-zinc-400 border-zinc-700 hover:text-white'
+                    : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:text-zinc-900'
+                }`}
+              >
+                {isFav ? '★ ' : '+ '} {station}
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      <div className={`rounded-[2rem] p-6 shadow-sm border transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <h3 className={`font-black text-lg mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('editar_perfil')}</h3>
+        
+        {/* Selector de Avatares Animados (Mascota Oso de Anteojos, Maquinista L1, Pasajero, Ingeniera) */}
+        <div className="mb-6">
+          <ProfileAvatarSelector 
+            currentAvatar={editAvatar} 
+            onSelectAvatar={setEditAvatar} 
+            dark={dark} 
+          />
         </div>
         <div className="mb-6">
           <label className={`block text-[10px] font-black uppercase mb-1 ml-1 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Nombre de usuario</label>
           <input value={editName} onChange={e => setEditName(e.target.value)}
             className={`w-full border rounded-xl px-4 py-4 font-bold focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all shadow-inner ${dark ? 'bg-zinc-800 text-white border-zinc-700 placeholder-zinc-500' : 'bg-zinc-100 text-zinc-900 border-zinc-300 placeholder-zinc-500'}`} />
         </div>
-        <button onClick={handleSave} className="w-full bg-[#B30000] text-white font-black text-sm uppercase tracking-widest py-4 rounded-xl shadow-lg active:scale-95 transition-transform">{t('guardar_cambios')}</button>
+        <button
+          onClick={handleSave}
+          disabled={saving}
+          className="w-full bg-[#B30000] text-white font-black text-sm uppercase tracking-widest py-4 rounded-xl shadow-lg active:scale-95 transition-transform disabled:opacity-50"
+        >
+          {saving ? 'Sincronizando con Supabase...' : t('guardar_cambios')}
+        </button>
       </div>
 
       {/* ── THEME TOGGLE ── */}
@@ -2645,7 +3261,7 @@ const PerfilTab = ({ user, setUser, dark, toggleDark, saved, onShowDetail, onSav
         )}
       </div>
 
-      <button onClick={onLogout} className={`w-full font-black text-sm uppercase tracking-widest py-4 rounded-2xl border active:scale-95 transition-transform hover:text-[#B30000] shadow-sm ${dark ? 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:border-[#B30000]/50' : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:border-[#B30000]/50'}`}>
+      <button onClick={onLogout} className={`w-full font-black text-sm uppercase tracking-widest py-4 rounded-2xl border active:scale-95 transition-transform hover:text-[#B30000] shadow-sm mb-20 md:mb-4 ${dark ? 'bg-zinc-800 text-zinc-300 border-zinc-700 hover:border-[#B30000]/50' : 'bg-zinc-100 text-zinc-700 border-zinc-200 hover:border-[#B30000]/50'}`}>
         Cerrar Sesión
       </button>
     </div>
@@ -2706,59 +3322,118 @@ const ChatModal = ({ isOpen, onClose, dark }) => {
   if (!isOpen) return null;
 
   return (
-    <div className={`absolute inset-0 z-[120] flex flex-col animate-in slide-in-from-bottom-8 duration-300 ${dark ? 'bg-zinc-950' : 'bg-white'}`}>
-      <div className={`p-5 border-b flex justify-between items-center shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <div className="flex items-center gap-3">
-          <div className={`w-10 h-10 rounded-full border-[2px] border-[#B30000] flex items-center justify-center text-lg shadow-sm ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>🤖</div>
-          <div>
-            <h3 className={`font-black italic leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>MetroBot IA</h3>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="w-2 h-2 bg-[#2D8B3C] rounded-full animate-pulse" />
-              <span className={`text-[10px] font-bold uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('bot_chat_en_linea')}</span>
+    <div 
+      className="fixed inset-0 z-[300] flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={onClose}
+    >
+      <div 
+        onClick={e => e.stopPropagation()}
+        className={`w-full sm:max-w-lg sm:rounded-3xl h-[100dvh] sm:h-[620px] sm:max-h-[88vh] flex flex-col overflow-hidden shadow-2xl border ${
+          dark ? 'bg-zinc-950 border-zinc-800' : 'bg-white border-zinc-200'
+        }`}
+      >
+        {/* Header */}
+        <div className={`p-4 sm:p-5 border-b flex justify-between items-center shadow-sm shrink-0 ${
+          dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'
+        }`}>
+          <div className="flex items-center gap-3">
+            <MetroBotAvatar size={44} showStatus={true} isOnline={true} />
+            <div>
+              <h3 className={`font-black italic leading-tight text-base sm:text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>MetroBot IA</h3>
+              <div className="flex items-center gap-1.5 mt-0.5">
+                <span className="w-2 h-2 bg-[#2D8B3C] rounded-full animate-pulse shrink-0" />
+                <span className={`text-[10px] font-bold uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{t('bot_chat_en_linea')}</span>
+              </div>
             </div>
           </div>
+          <button 
+            onClick={onClose} 
+            className={`p-1.5 rounded-full transition-colors ${dark ? 'text-zinc-400 hover:text-white hover:bg-zinc-800' : 'text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100'}`}
+            aria-label="Cerrar chat"
+          >
+            <X size={22} />
+          </button>
         </div>
-        <button onClick={onClose} className={`transition-colors ${dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-400 hover:text-zinc-900'}`}><X size={24} /></button>
-      </div>
 
-      <div className={`flex-1 overflow-y-auto no-scroll p-4 ${dark ? 'bg-zinc-950' : 'bg-zinc-50'}`}>
-        <div className="text-center mb-6">
-          <span className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full ${dark ? 'text-zinc-500 bg-zinc-800' : 'text-zinc-400 bg-zinc-200'}`}>{t('bot_hoy')}</span>
+        {/* Mensajes */}
+        <div className={`flex-1 min-h-0 overflow-y-auto p-4 ${dark ? 'bg-zinc-950' : 'bg-zinc-50'}`}>
+          <div className="text-center mb-6">
+            <span className={`text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full ${dark ? 'text-zinc-500 bg-zinc-800' : 'text-zinc-400 bg-zinc-200'}`}>{t('bot_hoy')}</span>
+          </div>
+          {chat.map((c, i) => (
+            <div key={i} className={`mb-4 flex ${c.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+              <div className={`max-w-[85%] rounded-3xl px-4 sm:px-5 py-3 sm:py-3.5 shadow-sm text-xs sm:text-sm font-medium leading-relaxed ${
+                c.role === 'user' 
+                  ? 'bg-[#B30000] text-white rounded-br-sm' 
+                  : dark 
+                    ? 'bg-zinc-800 text-zinc-100 border border-zinc-700 rounded-bl-sm' 
+                    : 'bg-white text-zinc-900 border border-zinc-200 rounded-bl-sm'
+              }`}>
+                {c.role === 'bot' ? <RenderBotText text={c.text} dark={dark} /> : c.text}
+              </div>
+            </div>
+          ))}
+          {loading && (
+            <div className="flex items-end gap-2">
+              <div className="mb-1 shrink-0">
+                <MetroBotAvatar size={32} showStatus={false} />
+              </div>
+              <div className={`px-5 py-4 rounded-3xl rounded-bl-none border shadow-sm flex gap-1.5 ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
+                <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+              </div>
+            </div>
+          )}
+          <div ref={bottomRef} />
         </div>
-        {chat.map((c, i) => (
-          <div key={i} className={`mb-4 flex ${c.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-            <div className={`max-w-[85%] rounded-3xl px-5 py-3.5 shadow-sm text-sm font-medium leading-relaxed ${c.role === 'user' ? 'bg-[#B30000] text-white rounded-br-sm' : dark ? 'bg-zinc-800 text-zinc-100 border border-zinc-700 rounded-bl-sm' : 'bg-white text-zinc-900 border border-zinc-200 rounded-bl-sm'}`}>
-              {c.role === 'bot' ? <RenderBotText text={c.text} dark={dark} /> : c.text}
-            </div>
-          </div>
-        ))}
-        {loading && (
-          <div className="flex items-end gap-2">
-            <div className="text-2xl mb-1">🤖</div>
-            <div className={`px-5 py-4 rounded-3xl rounded-bl-none border shadow-sm flex gap-1.5 ${dark ? 'bg-zinc-800 border-zinc-700' : 'bg-white border-zinc-200'}`}>
-              <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-              <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-              <div className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
-            </div>
-          </div>
-        )}
-        <div ref={bottomRef} />
-      </div>
 
-      {/* Chips de sugerencias rápidas */}
-      <div className={`px-4 pt-2 flex gap-2 overflow-x-auto no-scroll ${dark ? 'bg-zinc-900' : 'bg-white'}`}>
-        {SUGGESTIONS.map(s => (
-          <button key={s} onClick={() => ask(s)}
-            className={`flex-shrink-0 px-3 py-1.5 rounded-full text-[10px] font-bold border transition-all active:scale-95 ${
-              dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:bg-zinc-200'
-            }`}>{s}</button>
-        ))}
-      </div>
+        {/* Footer con Chips y Barra de Input */}
+        <div className={`shrink-0 p-3 sm:p-4 border-t flex flex-col gap-2.5 ${
+          dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'
+        }`}>
+          {/* Chips de sugerencias rápidas */}
+          <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar w-full max-w-full">
+            {SUGGESTIONS.map(s => (
+              <button 
+                key={s} 
+                onClick={() => ask(s)}
+                className={`shrink-0 whitespace-nowrap px-3 py-1.5 rounded-full text-xs font-semibold border transition-all active:scale-95 ${
+                  dark 
+                    ? 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:bg-zinc-700 hover:text-white' 
+                    : 'bg-zinc-100 border-zinc-200 text-zinc-700 hover:bg-zinc-200'
+                }`}
+              >
+                {s}
+              </button>
+            ))}
+          </div>
 
-      <div className={`p-4 border-t flex gap-3 shadow-[0_-10px_30px_rgba(0,0,0,0.06)] pb-8 rounded-t-[2rem] ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <input value={input} onChange={e => setInput(e.target.value)} onKeyDown={e => e.key === 'Enter' && ask()} placeholder={t('bot_placeholder')}
-          className={`flex-1 border rounded-2xl px-5 py-4 text-sm font-bold focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all shadow-inner ${dark ? 'bg-zinc-800 text-white border-zinc-700 placeholder-zinc-500' : 'bg-zinc-100 text-zinc-900 border-zinc-300 placeholder-zinc-500'}`} />
-        <button onClick={() => ask()} disabled={loading || !input.trim()} className="bg-[#B30000] text-white px-5 rounded-2xl shadow-md active:scale-95 disabled:opacity-50 transition-transform flex items-center justify-center"><Send size={20} /></button>
+          {/* Formulario de Input */}
+          <form 
+            onSubmit={(e) => { e.preventDefault(); ask(); }} 
+            className="flex items-center gap-2 w-full"
+          >
+            <input 
+              value={input} 
+              onChange={e => setInput(e.target.value)} 
+              placeholder={t('bot_placeholder', 'Escríbeme tu consulta aquí...')}
+              className={`flex-1 min-w-0 border rounded-2xl px-3.5 sm:px-4 py-2.5 sm:py-3 text-xs sm:text-sm font-semibold focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all ${
+                dark 
+                  ? 'bg-zinc-800 text-white border-zinc-700 placeholder-zinc-500' 
+                  : 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder-zinc-400'
+              }`} 
+            />
+            <button 
+              type="submit" 
+              disabled={loading || !input.trim()} 
+              className="bg-[#B30000] hover:bg-[#8e0000] disabled:opacity-40 text-white p-2.5 sm:p-3 rounded-2xl shadow-md active:scale-95 transition-all shrink-0 flex items-center justify-center"
+              aria-label="Enviar mensaje"
+            >
+              <Send size={18} />
+            </button>
+          </form>
+        </div>
       </div>
     </div>
   )
@@ -2875,40 +3550,40 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
     : [];
 
   return (
-    <div className={`absolute inset-0 z-[120] flex flex-col animate-in slide-in-from-right-8 duration-300 ${dark ? 'bg-zinc-950' : 'bg-zinc-50'}`}>
+    <div className={`fixed inset-0 z-[300] flex flex-col animate-in slide-in-from-right-8 duration-300 w-full max-w-full overflow-hidden ${dark ? 'bg-zinc-950' : 'bg-zinc-50'}`}>
       {/* Header con imagen */}
       {img && (
-        <div className="relative h-72 flex-shrink-0">
+        <div className="relative h-60 sm:h-72 flex-shrink-0">
           <img src={img} className="w-full h-full object-cover" alt="" onError={e => { e.target.style.display='none'; }} style={{ filter: 'brightness(0.9)' }} />
           <div className="absolute inset-0" style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.88) 0%, rgba(0,0,0,0.3) 50%, rgba(0,0,0,0.0) 100%)' }} />
-          <button onClick={onClose} className="absolute top-8 left-5 bg-black/50 text-white rounded-full px-4 py-2 backdrop-blur-sm text-xs font-black flex items-center gap-2 active:scale-95 hover:bg-black/70 transition-colors">
+          <button onClick={onClose} className="absolute top-5 sm:top-8 left-4 sm:left-5 bg-black/50 text-white rounded-full px-3.5 sm:px-4 py-2 backdrop-blur-sm text-xs font-black flex items-center gap-2 active:scale-95 hover:bg-black/70 transition-colors">
             <ArrowRight size={16} className="rotate-180" /> {t('btn_back')}
           </button>
-          <div className="absolute bottom-6 left-6 right-6">
+          <div className="absolute bottom-4 sm:bottom-6 left-4 sm:left-6 right-4 sm:right-6">
             <div className="flex items-center gap-2 mb-2 flex-wrap">
               <span className={`text-[10px] font-black px-3 py-1.5 rounded-full uppercase tracking-widest shadow-sm ${item.urgency === 'Alta' || item.status === 'Cerrada' ? 'bg-[#B30000] text-white' : 'bg-[#FFD600] text-zinc-900'}`}>
                 {item.type === 'breaking' ? `🔴 ${t('ultima_hora')}` : item.type || item.status || 'Ficha Técnica'}
               </span>
               {item.category && <span className="text-[10px] font-black px-2.5 py-1 rounded-full uppercase tracking-widest bg-white/20 backdrop-blur-sm text-white border border-white/20">{item.category}</span>}
             </div>
-            <h2 className="text-white font-black italic text-3xl mt-1 leading-tight">{t(item.titleKey || item.name, item.title || item.name)}</h2>
-            {item.loc && <p className="text-white/90 text-sm font-bold mt-1">{item.loc}</p>}
+            <h2 className="text-white font-black italic text-xl sm:text-3xl mt-1 leading-tight break-words">{t(item.titleKey || item.name, item.title || item.name)}</h2>
+            {item.loc && <p className="text-white/90 text-xs sm:text-sm font-bold mt-1">{t(item.loc)}</p>}
           </div>
         </div>
       )}
 
       {/* Contenido scrollable */}
-      <div className={`flex-1 overflow-y-auto no-scroll p-6 ${!img ? 'pt-20' : ''}`}>
+      <div className={`flex-1 overflow-y-auto no-scroll p-4 sm:p-6 ${!img ? 'pt-16 sm:pt-20' : ''}`}>
         {!img && (
           <div className="mb-6">
             <button onClick={onClose} className="flex items-center gap-2 text-[#B30000] font-black uppercase text-xs tracking-widest"><ArrowRight size={16} className="rotate-180" /> {t('btn_back')}</button>
-            <h2 className={`text-3xl font-black italic tracking-tighter mt-5 leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(item.titleKey || item.name, item.title || item.name)}</h2>
+            <h2 className={`text-2xl sm:text-3xl font-black italic tracking-tighter mt-5 leading-tight break-words ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(item.titleKey || item.name, item.title || item.name)}</h2>
           </div>
         )}
 
         {/* Barra de metadata para noticias */}
         {isNewsArticle && (
-          <div className={`flex flex-wrap items-center gap-3 mb-5 pb-4 border-b ${dark ? 'border-zinc-800' : 'border-zinc-200'}`}>
+          <div className={`flex flex-wrap items-center gap-2 sm:gap-3 mb-4 sm:mb-5 pb-3 sm:pb-4 border-b ${dark ? 'border-zinc-800' : 'border-zinc-200'}`}>
             {item.date && <span className={`text-[10px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>📅 {item.date}</span>}
             {item.author && <span className={`text-[10px] font-bold ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>✍️ {t(item.authorKey || item.author, item.author)}</span>}
             {item.source && <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${dark ? 'text-zinc-400 border-zinc-700 bg-zinc-800' : 'text-zinc-500 border-zinc-200 bg-zinc-100'}`}>📰 {t(item.sourceKey || item.source, item.source)}</span>}
@@ -2916,11 +3591,11 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
           </div>
         )}
 
-        {!isNewsArticle && item.date && <p className={`text-[10px] font-black uppercase tracking-widest mb-5 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{item.date}</p>}
+        {!isNewsArticle && item.date && <p className={`text-[10px] font-black uppercase tracking-widest mb-4 sm:mb-5 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>{item.date}</p>}
 
         {/* Barra de progreso para estaciones */}
         {item.progress && (
-          <div className={`p-6 rounded-[2rem] mb-5 border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+          <div className={`p-4 sm:p-6 rounded-[2rem] mb-4 sm:mb-5 border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
             <div className="flex justify-between text-xs font-black uppercase tracking-widest mb-3">
               <span className={dark ? 'text-zinc-400' : 'text-zinc-500'}>{t('detail_work_progress')}</span>
               <span className="text-[#B30000] text-base">{item.progress}</span>
@@ -2933,24 +3608,24 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
 
         {/* Contenido completo del artículo (Reader Mode) */}
         {isNewsArticle ? (
-          <div className={`p-6 rounded-[2rem] mb-5 border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+          <div className={`p-4 sm:p-6 rounded-[2rem] mb-4 sm:mb-5 border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
             {(t(item.fullKey, item.fullText || '') || item.fullText || item.fullContent || '').split('\n\n').map((para, i) => (
-              <p key={i} className={`text-[15px] font-medium leading-[1.85] mb-5 last:mb-0 ${dark ? 'text-zinc-300' : 'text-zinc-700'}`} style={{ maxWidth: '680px' }}>{para}</p>
+              <p key={i} className={`text-sm sm:text-[15px] font-medium leading-[1.8] sm:leading-[1.85] mb-4 sm:mb-5 last:mb-0 break-words ${dark ? 'text-zinc-300' : 'text-zinc-700'}`} style={{ maxWidth: '680px' }}>{para}</p>
             ))}
           </div>
         ) : (
-          <div className={`p-6 rounded-[2rem] text-sm font-medium leading-relaxed mb-5 border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'}`}>
-            {item.desc || `Ficha técnica completa de ${item.name || item.title}. Esta zona presenta alta actividad de obra y personal.`}
+          <div className={`p-4 sm:p-6 rounded-[2rem] text-xs sm:text-sm font-medium leading-relaxed mb-4 sm:mb-5 border shadow-sm break-words ${dark ? 'bg-zinc-900 border-zinc-800 text-zinc-300' : 'bg-white border-zinc-200 text-zinc-700'}`}>
+            {t(item.descKey || item.desc) || (item.desc && !item.desc.startsWith('st_desc_') ? item.desc : null) || `Ficha técnica completa de ${item.name || item.title}. Esta zona presenta alta actividad de obra e ingeniería estructural.`}
           </div>
         )}
 
         {/* Galería de fotos */}
         {item.gallery && item.gallery.length > 0 && (
-          <div className="mb-5">
-            <h4 className={`font-black italic text-lg mb-3 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('detail_gallery')}</h4>
+          <div className="mb-4 sm:mb-5">
+            <h4 className={`font-black italic text-base sm:text-lg mb-3 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('detail_gallery')}</h4>
             <div className="flex gap-3 overflow-x-auto no-scroll pb-2">
               {item.gallery.map((src, i) => (
-                <div key={i} className="flex-shrink-0 w-48 h-32 rounded-2xl overflow-hidden shadow-sm border" style={{ borderColor: dark ? '#27272a' : '#e4e4e7' }}>
+                <div key={i} className="flex-shrink-0 w-40 sm:w-48 h-28 sm:h-32 rounded-2xl overflow-hidden shadow-sm border" style={{ borderColor: dark ? '#27272a' : '#e4e4e7' }}>
                   <img src={src} className="w-full h-full object-cover" alt={`Galería ${i + 1}`} onError={e => e.target.parentElement.style.display = 'none'} />
                 </div>
               ))}
@@ -2960,20 +3635,20 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
 
         {/* Datos Técnicos para estaciones */}
         {item.code && (
-          <div className={`p-6 rounded-[2rem] border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-            <h4 className={`font-black italic text-lg mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('detail_technical_data')}</h4>
-            <div className="grid grid-cols-2 gap-4 text-xs">
-              <div className={`p-4 rounded-xl ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
+          <div className={`p-4 sm:p-6 rounded-[2rem] border shadow-sm ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+            <h4 className={`font-black italic text-base sm:text-lg mb-3 sm:mb-4 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('detail_technical_data')}</h4>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
+              <div className={`p-3.5 sm:p-4 rounded-xl ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
                 <p className={`uppercase font-black mb-1 tracking-widest text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Código</p>
-                <p className={`font-black text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>{item.code}</p>
+                <p className={`font-black text-sm sm:text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>{item.code}</p>
               </div>
-              <div className={`p-4 rounded-xl ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
+              <div className={`p-3.5 sm:p-4 rounded-xl ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
                 <p className={`uppercase font-black mb-1 tracking-widest text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Localidad</p>
-                <p className={`font-black text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>{item.loc.replace('Sector ', '')}</p>
+                <p className={`font-black text-sm sm:text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(item.loc).replace('Sector ', '')}</p>
               </div>
-              <div className={`p-4 rounded-xl col-span-2 ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
+              <div className={`p-3.5 sm:p-4 rounded-xl sm:col-span-2 ${dark ? 'bg-zinc-800' : 'bg-zinc-50'}`}>
                 <p className={`uppercase font-black mb-1 tracking-widest text-[10px] ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Estado</p>
-                <p className={`font-black text-base ${item.status === 'Cerrada' ? 'text-[#B30000]' : 'text-[#2D8B3C]'}`}>{item.status}</p>
+                <p className={`font-black text-sm sm:text-base ${item.status === 'Cerrada' ? 'text-[#B30000]' : 'text-[#2D8B3C]'}`}>{item.status}</p>
               </div>
             </div>
           </div>
@@ -2981,18 +3656,18 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
 
         {/* Noticias Relacionadas */}
         {relatedNews.length > 0 && (
-          <div className="mt-6">
-            <h4 className={`font-black italic text-lg mb-3 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('noticias_relacionadas')}</h4>
+          <div className="mt-5 sm:mt-6">
+            <h4 className={`font-black italic text-base sm:text-lg mb-3 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('noticias_relacionadas')}</h4>
             <div className="space-y-3">
               {relatedNews.slice(0, 2).map(n => (
                 <div key={n.id} onClick={() => { onClose(); setTimeout(() => document.querySelector(`[data-detail-id="${n.id}"]`)?.click(), 100); }}
-                  className={`flex items-center gap-4 p-3 rounded-2xl border cursor-pointer transition-all hover:-translate-y-0.5 ${dark ? 'bg-zinc-900 border-zinc-800 hover:border-zinc-700' : 'bg-white border-zinc-200 hover:border-zinc-300'}`}>
-                  <div className="w-16 h-16 rounded-xl overflow-hidden flex-shrink-0">
+                  className={`flex items-center gap-3 sm:gap-4 p-3 rounded-2xl border cursor-pointer transition-all hover:-translate-y-0.5 ${dark ? 'bg-zinc-900 border-zinc-800 hover:border-zinc-700' : 'bg-white border-zinc-200 hover:border-zinc-300'}`}>
+                  <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl overflow-hidden flex-shrink-0">
                     <img src={n.img} className="w-full h-full object-cover" alt={n.title} onError={e => e.target.parentElement.style.display = 'none'} />
                   </div>
                   <div className="flex-1 min-w-0">
                     <p className={`text-[9px] font-black uppercase tracking-widest mb-1 ${n.urgency === 'Alta' ? 'text-[#B30000]' : dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{n.date}</p>
-                    <p className={`font-black text-sm leading-tight line-clamp-2 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(n.titleKey, n.title)}</p>
+                    <p className={`font-black text-xs sm:text-sm leading-tight line-clamp-2 ${dark ? 'text-white' : 'text-zinc-900'}`}>{t(n.titleKey, n.title)}</p>
                   </div>
                 </div>
               ))}
@@ -3002,12 +3677,12 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
       </div>
 
       {/* Footer con acciones */}
-      <div className={`p-5 border-t flex gap-3 flex-shrink-0 shadow-[0_-10px_30px_rgba(0,0,0,0.07)] pb-10 ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
-        <button onClick={() => onSave(item)} className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-sm border ${isSaved ? 'bg-[#B30000] border-[#B30000] text-white' : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
-          <Bookmark size={20} className={isSaved ? "fill-current" : ""} /> {isSaved ? t('btn_saved', 'Guardado') : t("btn_save", "GUARDAR")}
+      <div className={`p-4 sm:p-5 border-t flex gap-3 flex-shrink-0 shadow-[0_-10px_30px_rgba(0,0,0,0.07)] pb-8 sm:pb-10 ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+        <button onClick={() => onSave(item)} className={`flex-1 flex items-center justify-center gap-2 py-3.5 sm:py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest transition-all active:scale-95 shadow-sm border ${isSaved ? 'bg-[#B30000] border-[#B30000] text-white' : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
+          <Bookmark size={18} className={isSaved ? "fill-current" : ""} /> {isSaved ? t('btn_saved', 'Guardado') : t("btn_save", "GUARDAR")}
         </button>
-        <button onClick={() => onShare()} className={`flex-1 flex items-center justify-center gap-2 py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest border transition-all active:scale-95 shadow-sm ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
-          <Share2 size={20} /> {t("btn_share", "Compartir")}
+        <button onClick={() => onShare()} className={`flex-1 flex items-center justify-center gap-2 py-3.5 sm:py-4 rounded-2xl font-black text-[10px] uppercase tracking-widest border transition-all active:scale-95 shadow-sm ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-200 hover:bg-zinc-700' : 'bg-zinc-50 border-zinc-200 text-zinc-900 hover:bg-zinc-100'}`}>
+          <Share2 size={18} /> {t("btn_share", "Compartir")}
         </button>
       </div>
     </div>
@@ -3015,34 +3690,44 @@ const DetailModal = ({ item, onClose, onSave, onShare, saved, dark }) => {
 };
 
 // --- AUTH SCREENS ---
-const SplashScreen = () => (
-  <div className="w-full h-full bg-[#111111] flex flex-col items-center justify-center overflow-hidden relative z-[500]">
-    {/* Fondo oscuro Apple-style para transición */}
-    <div className="absolute inset-0 opacity-20" style={{ backgroundImage: 'radial-gradient(circle at center, #C8102E 0%, transparent 60%)' }} />
+const SplashScreen = ({ onSkip }) => (
+  <div 
+    onClick={onSkip}
+    className="w-full h-full bg-[#0a0a0a] flex flex-col items-center justify-center overflow-hidden relative z-[500] cursor-pointer select-none"
+    title="Toca para continuar"
+  >
+    {/* Fondo optimizado */}
+    <div className="absolute inset-0 opacity-25 pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle at center, #C8102E 0%, transparent 65%)' }} />
     
     <div className="absolute top-1/2 -translate-y-1/2 left-0 w-full pointer-events-none animate-train">
       <div className="flex items-end">
         {/* Frente aerodinámico del tren (Splash Screen) */}
-        <div className="w-48 h-24 bg-[#C8102E] rounded-r-[3rem] rounded-l-xl border-r-[12px] border-[#FFD600] flex items-center justify-center shadow-[20px_0_40px_rgba(200,16,46,0.5)] px-4 py-4 relative overflow-hidden">
+        <div className="w-44 h-22 bg-[#C8102E] rounded-r-[2.5rem] rounded-l-lg border-r-[10px] border-[#FFD600] flex items-center justify-center shadow-[0_0_30px_rgba(200,16,46,0.35)] px-4 py-3 relative overflow-hidden">
           {/* Vidrio panorámico */}
-          <div className="absolute right-2 top-2 w-16 h-12 bg-[#050505] rounded-tr-[2rem] rounded-bl-xl border-t-2 border-white/50" />
+          <div className="absolute right-2 top-2 w-14 h-10 bg-[#050505] rounded-tr-[1.8rem] rounded-bl-lg border-t-2 border-white/40" />
           {/* Luz faro */}
-          <div className="absolute right-2 bottom-4 w-4 h-4 bg-white rounded-full shadow-[0_0_20px_10px_rgba(255,255,255,0.8)]" />
-          <Train size={50} color="#ffffff" className="relative z-10 mr-12 opacity-30" />
+          <div className="absolute right-2 bottom-3 w-3.5 h-3.5 bg-white rounded-full shadow-[0_0_15px_6px_rgba(255,255,255,0.8)]" />
+          <Train size={42} color="#ffffff" className="relative z-10 mr-10 opacity-30" />
         </div>
-        {[0, 1, 2, 3, 4, 5].map(i => (
-          <div key={i} className="w-40 h-24 bg-[#C8102E] ml-1 rounded-lg border-b-8 border-[#1a1a1a] flex justify-around items-center px-4 shadow-[0_10px_20px_rgba(0,0,0,0.4)] relative overflow-hidden">
-            <div className="absolute top-0 left-0 right-0 h-1.5 bg-[#FFD600] opacity-90" />
-            <div className="w-10 h-12 bg-[#050505] rounded-md border-t-2 border-white/20" />
-            <div className="w-10 h-12 bg-[#050505] rounded-md border-t-2 border-white/20" />
+        {[0, 1, 2].map(i => (
+          <div key={i} className="w-32 h-22 bg-[#C8102E] ml-1 rounded-md border-b-4 border-[#1a1a1a] flex justify-around items-center px-3 relative overflow-hidden">
+            <div className="absolute top-0 left-0 right-0 h-1 bg-[#FFD600] opacity-90" />
+            <div className="w-8 h-10 bg-[#050505] rounded border-t border-white/20" />
+            <div className="w-8 h-10 bg-[#050505] rounded border-t border-white/20" />
           </div>
         ))}
       </div>
     </div>
     
-    <div className="absolute bottom-24 flex flex-col items-center gap-3 opacity-0 animate-fade-in-smooth" style={{ animationDelay: '0.5s' }}>
-      <h1 className="text-4xl font-black text-white italic tracking-tighter drop-shadow-xl">Conectando...</h1>
-      <p className="text-[#FFD600] text-xs font-black tracking-widest uppercase animate-pulse">Línea 1 en camino</p>
+    <div className="absolute bottom-20 flex flex-col items-center gap-2 opacity-0 animate-fade-in-smooth pointer-events-auto" style={{ animationDelay: '0.15s' }}>
+      <h1 className="text-3xl sm:text-4xl font-black text-white italic tracking-tighter drop-shadow-md">Urban<span className="text-[#C8102E]">Go</span></h1>
+      <p className="text-[#FFD600] text-xs font-black tracking-widest uppercase animate-pulse">Línea 1 · Metro de Bogotá</p>
+      <button 
+        onClick={(e) => { e.stopPropagation(); onSkip && onSkip(); }}
+        className="mt-3 px-4 py-1.5 rounded-full bg-white/10 hover:bg-white/20 border border-white/20 text-white text-[11px] font-bold tracking-wider uppercase transition-colors active:scale-95"
+      >
+        Saltar intro ⚡
+      </button>
     </div>
   </div>
 );
@@ -3064,9 +3749,10 @@ const WelcomeScreen = ({ onAction, onGuest }) => (
   </div>
 );
 
-const AuthScreen = ({ type, onBack, onSuccess, dark }) => {
+const AuthScreen = ({ type, onBack, onSuccess, onGuest, dark }) => {
   const { t } = useI18n();
   const { signIn, signUp } = useAuth();
+  const navigate = useNavigate();
 
   const [name,            setName]            = useState('');
   const [email,           setEmail]           = useState('');
@@ -3303,6 +3989,51 @@ const AuthScreen = ({ type, onBack, onSuccess, dark }) => {
             {loading && <span className="animate-spin text-lg">↻</span>}
             {type === 'login' ? t('auth_submit_login') : t('auth_submit_register')}
           </button>
+
+          {/* Toggle login / register */}
+          <div className="pt-2 text-center">
+            {type === 'login' ? (
+              <p className={`text-xs ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                ¿No tienes cuenta aún?{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('/register')}
+                  className="text-[#B30000] font-black hover:underline"
+                >
+                  Regístrate aquí
+                </button>
+              </p>
+            ) : (
+              <p className={`text-xs ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                ¿Ya tienes cuenta?{' '}
+                <button
+                  type="button"
+                  onClick={() => navigate('/login')}
+                  className="text-[#B30000] font-black hover:underline"
+                >
+                  Inicia sesión
+                </button>
+              </p>
+            )}
+          </div>
+
+          {/* Guest entry */}
+          {onGuest && (
+            <div className="pt-2 text-center">
+              <button
+                type="button"
+                onClick={onGuest}
+                className={`w-full py-3 px-4 rounded-2xl border font-bold text-xs transition-all active:scale-95 flex items-center justify-center gap-2 ${
+                  dark
+                    ? 'border-zinc-700 bg-zinc-800/80 text-zinc-300 hover:border-[#B30000] hover:text-white'
+                    : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:border-[#B30000] hover:text-[#B30000] hover:bg-red-50/50'
+                }`}
+              >
+                <span>🚀</span>
+                <span>Continuar como invitado sin registrarse →</span>
+              </button>
+            </div>
+          )}
 
         </div>
       </div>

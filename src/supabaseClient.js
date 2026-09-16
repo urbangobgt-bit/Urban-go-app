@@ -108,14 +108,14 @@ export const empleoData = {
     }
   ],
   pasos: [
-    { paso: 1, titulo: 'Regístrate en el Portal de Oportunidades', desc: 'Ingresa a portalempleo.bogota.gov.co y crea tu perfil profesional actualizado con documentos en regla.' },
+    { paso: 1, titulo: 'Regístrate en el Portal de Oportunidades (Bogotá Trabaja)', desc: 'Ingresa a bogotatrabaja.gov.co y crea tu perfil profesional actualizado con documentos en regla.' },
     { paso: 2, titulo: 'Revisa las convocatorias activas', desc: 'Filtra por "Metro de Bogotá" o "Empresa de Transporte del Tercer Milenio". Lee los perfiles y aplica al que mejor se ajuste a tu experiencia.' },
     { paso: 3, titulo: 'Presenta tus pruebas', desc: 'Si eres preseleccionado, serás citado a pruebas técnicas y psicotécnicas en las sedes habilitadas por la Empresa Metro.' },
     { paso: 4, titulo: 'Entrevista con el equipo de talento', desc: 'El área de Gestión Humana del Metro de Bogotá te citará para una entrevista presencial o virtual.' },
     { paso: 5, titulo: '¡Vinculación y firma de contrato!', desc: 'Los candidatos seleccionados recibirán notificación oficial por correo o llamada para inicio de proceso de contratación.' }
   ],
   contacto: [
-    { nombre: 'Portal de Oportunidades Bogotá', url: 'https://portalempleo.bogota.gov.co', icon: '🌐' },
+    { nombre: 'Portal de Oportunidades Bogotá', url: 'https://bogotatrabaja.gov.co/', icon: '🌐' },
     { nombre: 'Secretaría de Desarrollo Económico', url: 'https://www.desarrolloeconomico.gov.co', icon: '🏛️' },
     { nombre: 'Empresa Metro de Bogotá S.A.S.', url: 'https://www.metrodebogota.gov.co', icon: '🚇' }
   ]

@@ -1,6 +1,22 @@
 import { useState, useEffect, useRef } from 'react';
-import { CreditCard, Wifi, RefreshCw, CheckCircle, X, ArrowRight } from 'lucide-react';
+import { 
+  CreditCard, 
+  Wifi, 
+  RefreshCw, 
+  CheckCircle, 
+  X, 
+  ArrowRight, 
+  Zap, 
+  QrCode, 
+  History, 
+  ShieldCheck, 
+  PlusCircle, 
+  Smartphone,
+  Check
+} from 'lucide-react';
 import { useI18n } from '../i18nContext';
+import { useAuth } from '../context/AuthContext';
+import MetroCardVisual from './MetroCardVisual';
 
 const NFC_CSS = `
   @keyframes nfcRipple {
@@ -22,12 +38,12 @@ const NFC_CSS = `
   .nfc-success-pop { animation: nfcSuccess 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
 `;
 
-const MOCK_SALDO = {
-  balance: '$18.500 COP',
-  lastTrip: '23 Ago 2026 · E12 Av. Jiménez',
-  cardHolder: 'Tarjeta Metro Bogotá',
-  cardSuffix: '****7392',
-};
+const INITIAL_HISTORY = [
+  { id: 'h1', type: 'trip', title: 'Viaje Metro L1 · E12 Av. Jiménez', date: '27 Ago 2026, 14:15', amount: '-$3.300', icon: '🚆', color: 'text-red-500' },
+  { id: 'h2', type: 'recharge', title: 'Recarga PSE Nequi', date: '26 Ago 2026, 08:30', amount: '+$30.000', icon: '💳', color: 'text-green-500' },
+  { id: 'h3', type: 'trip', title: 'TransMilenio · Portal Américas', date: '25 Ago 2026, 17:42', amount: '-$2.950', icon: '🚌', color: 'text-red-500' },
+  { id: 'h4', type: 'trip', title: 'Transbordo SITP · Cl 72', date: '25 Ago 2026, 18:20', amount: '$0', icon: '🔄', color: 'text-zinc-500' },
+];
 
 function formatCardNumber(value) {
   const digits = value.replace(/\D/g, '').slice(0, 16);
@@ -36,10 +52,58 @@ function formatCardNumber(value) {
 
 export default function SaldoCard({ dark, onClose }) {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState('manual');
-  const [cardNum, setCardNum] = useState('');
-  const [saldoResult, setSaldoResult] = useState(null);
-  const [loading, setLoading] = useState(false);
+  const { userProfile, updateSaldo } = useAuth();
+  const [activeTab, setActiveTab] = useState('recarga'); // 'recarga' | 'nfc' | 'qr' | 'historial'
+  
+  // Card state with local storage & Supabase profile persistence
+  const [cardNum, setCardNum] = useState(() => {
+    return localStorage.getItem('urbango_tullave_card') || '1000-0124-9876-5432';
+  });
+  const [balance, setBalance] = useState(() => {
+    if (typeof userProfile?.saldo === 'number') return userProfile.saldo;
+    const stored = localStorage.getItem('urbango_tullave_balance');
+    return stored ? Number(stored) : 24500;
+  });
+  const [cardHolder, setCardHolder] = useState(() => {
+    return userProfile?.name || localStorage.getItem('urbango_tullave_holder') || 'Ciudadano Metro';
+  });
+
+  useEffect(() => {
+    if (typeof userProfile?.saldo === 'number') {
+      setBalance(userProfile.saldo);
+    }
+  }, [userProfile?.saldo]);
+
+  useEffect(() => {
+    if (userProfile?.name) {
+      setCardHolder(userProfile.name);
+    }
+  }, [userProfile?.name]);
+  const [cardType, setCardType] = useState('Personalizada Tullave / Metro');
+  const [isEditingHolder, setIsEditingHolder] = useState(false);
+  const [savedFeedback, setSavedFeedback] = useState(false);
+  const [showSimBanner, setShowSimBanner] = useState(() => {
+    return localStorage.getItem('urbango_hide_sim_banner') !== 'true';
+  });
+
+  const handleDismissBanner = () => {
+    setShowSimBanner(false);
+    localStorage.setItem('urbango_hide_sim_banner', 'true');
+  };
+  
+  // Recharge flow
+  const [rechargeAmount, setRechargeAmount] = useState(20000);
+  const [customAmount, setCustomAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('nequi'); // 'nequi' | 'daviplata' | 'pse' | 'card'
+  const [isRecharging, setIsRecharging] = useState(false);
+  const [rechargeSuccess, setRechargeSuccess] = useState(null);
+  
+  // History state
+  const [history, setHistory] = useState(INITIAL_HISTORY);
+  
+  // Consultation State
+  const [consultLoading, setConsultLoading] = useState(false);
+  const [consultMessage, setConsultMessage] = useState(null);
 
   // NFC states
   const [nfcStatus, setNfcStatus] = useState('idle'); // idle | reading | success | unsupported
@@ -50,15 +114,71 @@ export default function SaldoCard({ dark, onClose }) {
     setNfcSupported('NDEFReader' in window);
   }, []);
 
+  const handleCardNumChange = (e) => {
+    const formatted = formatCardNumber(e.target.value);
+    setCardNum(formatted);
+    localStorage.setItem('urbango_tullave_card', formatted);
+    setSavedFeedback(true);
+    setTimeout(() => setSavedFeedback(false), 2000);
+  };
+
+  const handleHolderChange = (e) => {
+    setCardHolder(e.target.value);
+    localStorage.setItem('urbango_tullave_holder', e.target.value);
+  };
+
+  const cleanDigits = cardNum.replace(/\D/g, '');
+  const isCardValid = cleanDigits.length === 16;
+
   const handleManualConsult = () => {
     const digits = cardNum.replace(/\D/g, '');
-    if (digits.length !== 16) return;
-    setLoading(true);
-    setSaldoResult(null);
+    if (digits.length < 8) return;
+    setConsultLoading(true);
+    setConsultMessage(null);
     setTimeout(() => {
-      setLoading(false);
-      setSaldoResult({ ...MOCK_SALDO, cardSuffix: `****${digits.slice(-4)}` });
-    }, 1800);
+      setConsultLoading(false);
+      setConsultMessage({
+        text: `Tarjeta verificada · Saldo disponible: $${balance.toLocaleString('es-CO')} COP`,
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+      });
+    }, 900);
+  };
+
+  const handleExecuteRecharge = () => {
+    const amountToCharge = customAmount ? parseInt(customAmount.replace(/\D/g, ''), 10) : rechargeAmount;
+    if (!amountToCharge || amountToCharge < 2000) return;
+
+    setIsRecharging(true);
+    setTimeout(() => {
+      setIsRecharging(false);
+      const newBal = balance + amountToCharge;
+      setBalance(newBal);
+      updateSaldo?.(newBal);
+      const receiptId = `TUL-${Math.floor(100000 + Math.random() * 900000)}`;
+      const nowStr = `${new Date().getDate()} Ago 2026, ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
+      
+      const newReceipt = {
+        id: receiptId,
+        amount: amountToCharge,
+        method: paymentMethod.toUpperCase(),
+        date: nowStr,
+        newBalance: newBal
+      };
+      
+      setRechargeSuccess(newReceipt);
+      setHistory(prev => [
+        {
+          id: receiptId,
+          type: 'recharge',
+          title: `Recarga ${paymentMethod.toUpperCase()}`,
+          date: nowStr,
+          amount: `+$${amountToCharge.toLocaleString('es-CO')}`,
+          icon: '💳',
+          color: 'text-green-500'
+        },
+        ...prev
+      ]);
+    }, 1400);
   };
 
   const handleNFCRead = async () => {
@@ -71,7 +191,6 @@ export default function SaldoCard({ dark, onClose }) {
         ndef.addEventListener('reading', () => {
           if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
           setNfcStatus('success');
-          setSaldoResult(MOCK_SALDO);
         });
       } catch (err) {
         console.error('NFC error:', err);
@@ -84,228 +203,491 @@ export default function SaldoCard({ dark, onClose }) {
 
   const handleNFCSimulation = () => {
     setNfcStatus('reading');
-    setSaldoResult(null);
     setTimeout(() => {
       if (navigator.vibrate) navigator.vibrate([100, 50, 100]);
       setNfcStatus('success');
-      setSaldoResult(MOCK_SALDO);
-    }, 2500);
+    }, 2000);
   };
 
   const resetNFC = () => {
     setNfcStatus('idle');
-    setSaldoResult(null);
     if (nfcReaderRef.current) {
       try { nfcReaderRef.current.stop?.(); } catch (_) {}
     }
   };
 
-  const card = (children, extraClass = '') => (
-    <div className={`rounded-[2rem] p-6 border shadow-sm transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'} ${extraClass}`}>
-      {children}
-    </div>
-  );
-
   return (
-    <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500">
+    <div className="space-y-5 animate-in fade-in slide-in-from-bottom-4 duration-500 max-w-xl mx-auto pb-20 md:pb-6">
       <style>{NFC_CSS}</style>
 
       {/* Header */}
       <div className="px-2 mt-2 flex items-center justify-between">
         <div>
-          <h2 className={`text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
-            {t("card_balance", "Saldo de Tarjeta")}<br />
-            <span className="text-[#B30000]">{t("card_balance_sub", "Metro Bogotá")}</span>
+          <div className="flex items-center gap-2 mb-1">
+            <span className="w-2 h-2 rounded-full bg-[#2D8B3C] animate-pulse" />
+            <span className={`text-[9px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+              Red Metro · Tullave SITP
+            </span>
+          </div>
+          <h2 className={`text-2xl sm:text-3xl font-black italic tracking-tighter leading-tight ${dark ? 'text-white' : 'text-zinc-900'}`}>
+            Saldo y Recarga <span className="text-[#B30000]">Tullave / Metro</span>
           </h2>
         </div>
-        <div className="w-14 h-14 rounded-2xl bg-gradient-to-br from-[#B30000] to-[#8E0000] flex items-center justify-center shadow-lg">
-          <CreditCard size={28} className="text-white" />
+        {onClose && (
+          <button 
+            onClick={onClose} 
+            className={`w-9 h-9 flex items-center justify-center rounded-full transition-all ${dark ? 'bg-zinc-800 text-zinc-400 hover:text-white' : 'bg-zinc-100 text-zinc-600 hover:text-zinc-900'}`}
+          >
+            <X size={18} />
+          </button>
+        )}
+      </div>
+
+      {/* ── NOTIFICACIÓN FLOTANTE / BANNER INFORMATIVO (DISMISSIBLE) ── */}
+      {showSimBanner && (
+        <div className="relative overflow-hidden rounded-xl border border-amber-500/40 bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-amber-600/15 dark:from-zinc-900 dark:via-zinc-900/90 dark:to-zinc-950 dark:border-amber-500/30 p-3.5 sm:p-4 text-zinc-800 dark:text-amber-200 shadow-md backdrop-blur-md transition-all duration-300 animate-in fade-in slide-in-from-top-2">
+          <div className="flex items-start gap-3">
+            <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-600 dark:text-amber-300 flex items-center justify-center shrink-0 text-base shadow-sm border border-amber-500/30">
+              🚆
+            </div>
+            <div className="flex-1 min-w-0 pr-2">
+              <div className="flex items-center gap-2 mb-1">
+                <span className="text-[10px] font-black uppercase tracking-wider bg-amber-500/25 dark:bg-amber-400/20 text-amber-800 dark:text-amber-300 px-2 py-0.5 rounded-md border border-amber-500/30 flex items-center gap-1">
+                  <span>ℹ️</span> Modo Simulador
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-medium leading-relaxed text-zinc-700 dark:text-amber-100/90">
+                Por el momento, esta opción es un prototipo interactivo para demostrar el funcionamiento final que tendrá el sistema de recargas a medida que avanza la Línea 1 del Metro de Bogotá. Las transacciones no realizarán cobros reales.
+              </p>
+            </div>
+            <button
+              onClick={handleDismissBanner}
+              className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-700 dark:text-zinc-400 dark:hover:text-white hover:bg-amber-500/20 transition-colors shrink-0"
+              title="Ocultar notificación"
+              aria-label="Cerrar aviso de simulador"
+            >
+              <X size={16} />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── TARJETA FÍSICA Y DIGITAL INTERACTIVA ("TuTarjetaMetro" - 3D TILT) ── */}
+      <MetroCardVisual
+        cardNumber={cardNum}
+        cardHolder={cardHolder}
+        balance={balance}
+        cardType={cardType}
+        dark={dark}
+        onRechargeClick={() => setActiveTab('recarga')}
+      />
+
+      {/* ── PANEL DE CONFIGURACIÓN RÁPIDA DE TARJETA ── */}
+      <div className={`p-4 rounded-2xl border transition-all ${
+        dark ? 'bg-zinc-900/80 border-zinc-800' : 'bg-white border-zinc-200'
+      }`}>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex-1">
+            <div className="flex items-center justify-between mb-1">
+              <label htmlFor="tullave-card-input" className={`text-[10px] font-black uppercase tracking-widest flex items-center gap-1.5 ${
+                dark ? 'text-zinc-400' : 'text-zinc-600'
+              }`}>
+                <CreditCard size={12} className="text-[#B30000]" />
+                <span>Número de Tarjeta Física Tullave / Metro</span>
+              </label>
+              {savedFeedback ? (
+                <span className="text-[9px] font-bold text-green-500 bg-green-500/10 px-2 py-0.5 rounded-full flex items-center gap-1">
+                  <Check size={10} /> Guardada
+                </span>
+              ) : isCardValid ? (
+                <span className="text-[9px] font-bold text-emerald-500 bg-emerald-500/10 px-2 py-0.5 rounded-full">
+                  16 dígitos · Válida
+                </span>
+              ) : (
+                <span className={`text-[9px] font-bold px-2 py-0.5 rounded-full ${
+                  dark ? 'bg-zinc-800 text-zinc-400' : 'bg-zinc-100 text-zinc-500'
+                }`}>
+                  {cleanDigits.length}/16 dígitos
+                </span>
+              )}
+            </div>
+            <div className="relative">
+              <input
+                id="tullave-card-input"
+                type="text"
+                value={cardNum}
+                onChange={handleCardNumChange}
+                placeholder="1000-0124-9876-8902"
+                maxLength={19}
+                className={`w-full font-mono text-sm sm:text-base font-bold tracking-wider rounded-xl px-3.5 py-2.5 outline-none border transition-all ${
+                  dark 
+                    ? 'bg-zinc-950 border-zinc-700 text-white focus:border-[#B30000]' 
+                    : 'bg-zinc-50 border-zinc-300 text-zinc-900 focus:border-[#B30000]'
+                }`}
+              />
+              {cardNum && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCardNum('');
+                    localStorage.removeItem('urbango_tullave_card');
+                  }}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-full text-zinc-400 hover:text-zinc-600 dark:hover:text-white"
+                  title="Borrar número"
+                  aria-label="Borrar número de tarjeta"
+                >
+                  <X size={13} />
+                </button>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center justify-between sm:justify-end gap-3 sm:border-l sm:pl-4 sm:border-zinc-200 dark:sm:border-zinc-800">
+            <div>
+              <p className={`text-[8px] font-black uppercase tracking-widest ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>Titular</p>
+              {isEditingHolder ? (
+                <div className="flex items-center gap-1 mt-0.5">
+                  <input
+                    type="text"
+                    value={cardHolder}
+                    onChange={handleHolderChange}
+                    onBlur={() => setIsEditingHolder(false)}
+                    onKeyDown={(e) => e.key === 'Enter' && setIsEditingHolder(false)}
+                    autoFocus
+                    className="border rounded px-2 py-0.5 text-xs font-black uppercase text-zinc-900 dark:text-white dark:bg-zinc-800 outline-none w-28"
+                  />
+                  <button onClick={() => setIsEditingHolder(false)} className="p-0.5 text-zinc-500 hover:text-zinc-800 dark:hover:text-white">
+                    <Check size={12} />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setIsEditingHolder(true)}
+                  className="group flex items-center gap-1 mt-0.5 hover:opacity-80 transition-opacity"
+                  title="Clic para editar titular"
+                >
+                  <span className={`text-xs font-black uppercase tracking-wider truncate max-w-[120px] ${
+                    dark ? 'text-white' : 'text-zinc-900'
+                  }`}>
+                    {cardHolder}
+                  </span>
+                  <span className="text-[10px] text-zinc-400">✏️</span>
+                </button>
+              )}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Tab Switcher */}
-      <div className={`flex p-1 rounded-2xl ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
+      {/* ── SELECTOR DE PESTAÑAS ── */}
+      <div className={`flex p-1.5 rounded-2xl border ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-zinc-100 border-zinc-200'}`}>
         {[
-          { key: 'manual', label: t('saldo_tab_manual'), icon: <CreditCard size={14} /> },
-          { key: 'nfc', label: t('saldo_tab_nfc'), icon: <Wifi size={14} /> },
+          { key: 'recarga', label: 'Recargar', icon: <Zap size={14} /> },
+          { key: 'nfc', label: 'Lector NFC', icon: <Wifi size={14} /> },
+          { key: 'qr', label: 'QR Digital', icon: <QrCode size={14} /> },
+          { key: 'historial', label: 'Movimientos', icon: <History size={14} /> },
         ].map(tab => (
           <button
             key={tab.key}
-            onClick={() => { setActiveTab(tab.key); resetNFC(); setSaldoResult(null); setCardNum(''); }}
-            className={`flex-1 flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-black uppercase tracking-widest transition-all duration-300 ${
+            onClick={() => { setActiveTab(tab.key); setRechargeSuccess(null); resetNFC(); }}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-2.5 rounded-xl text-[10px] font-black uppercase tracking-wider transition-all duration-200 ${
               activeTab === tab.key
                 ? 'bg-[#B30000] text-white shadow-md'
-                : dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-500 hover:text-zinc-900'
+                : dark ? 'text-zinc-400 hover:text-white' : 'text-zinc-600 hover:text-zinc-900'
             }`}
           >
             {tab.icon}
-            <span>{tab.label}</span>
+            <span className="hidden sm:inline">{tab.label}</span>
           </button>
         ))}
       </div>
 
-      {/* ── PESTAÑA 1: MANUAL ── */}
-      {activeTab === 'manual' && (
-        <>
-          {card(
-            <>
-              <label className={`block text-[9px] font-black uppercase tracking-widest mb-3 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
-                {t('saldo_card_number')}
-              </label>
-              <div className="relative mb-4">
-                <CreditCard size={18} className={`absolute left-4 top-1/2 -translate-y-1/2 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`} />
-                <input
-                  value={cardNum}
-                  onChange={e => setCardNum(formatCardNumber(e.target.value))}
-                  placeholder="0000-0000-0000-0000"
-                  maxLength={19}
-                  className={`w-full pl-11 pr-4 py-4 rounded-2xl border text-sm font-black tracking-[0.2em] focus:outline-none focus:border-[#B30000] focus:ring-2 focus:ring-[#B30000]/20 transition-all ${
-                    dark ? 'bg-zinc-800 border-zinc-700 text-white placeholder-zinc-600' : 'bg-zinc-50 border-zinc-300 text-zinc-900 placeholder-zinc-400'
-                  }`}
-                />
+      {/* ── PESTAÑA 1: RECARGAR TARJETA ── */}
+      {activeTab === 'recarga' && (
+        <div className={`rounded-3xl p-5 sm:p-6 border shadow-sm space-y-5 transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+          {rechargeSuccess ? (
+            <div className="text-center py-4 space-y-4 popup-in">
+              <div className="w-16 h-16 rounded-full bg-green-500/20 border-2 border-green-500 flex items-center justify-center mx-auto text-green-500">
+                <CheckCircle size={36} />
+              </div>
+              <div>
+                <h3 className={`font-black text-xl italic ${dark ? 'text-white' : 'text-zinc-900'}`}>
+                  ¡Recarga Exitosa!
+                </h3>
+                <p className={`text-xs mt-1 font-bold ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                  Comprobante: #{rechargeSuccess.id} · {rechargeSuccess.date}
+                </p>
+              </div>
+              <div className={`p-4 rounded-2xl border text-left space-y-2 ${dark ? 'bg-zinc-800/60 border-zinc-700' : 'bg-zinc-50 border-zinc-200'}`}>
+                <div className="flex justify-between text-xs font-bold">
+                  <span className={dark ? 'text-zinc-400' : 'text-zinc-500'}>Monto Acreditado:</span>
+                  <span className="text-[#2D8B3C] font-black">+${rechargeSuccess.amount.toLocaleString('es-CO')} COP</span>
+                </div>
+                <div className="flex justify-between text-xs font-bold">
+                  <span className={dark ? 'text-zinc-400' : 'text-zinc-500'}>Método:</span>
+                  <span className="font-black text-zinc-300">{rechargeSuccess.method}</span>
+                </div>
+                <div className="flex justify-between text-xs font-bold pt-2 border-t border-zinc-500/20">
+                  <span className={dark ? 'text-zinc-300' : 'text-zinc-700'}>Nuevo Saldo Total:</span>
+                  <span className="text-base font-black text-[#B30000]">${rechargeSuccess.newBalance.toLocaleString('es-CO')} COP</span>
+                </div>
               </div>
               <button
-                onClick={handleManualConsult}
-                disabled={loading || cardNum.replace(/\D/g, '').length !== 16}
-                className="w-full bg-gradient-to-r from-[#B30000] to-[#8E0000] text-white py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-all disabled:opacity-40 flex items-center justify-center gap-2"
+                onClick={() => setRechargeSuccess(null)}
+                className="w-full py-3.5 rounded-2xl bg-zinc-800 text-white font-black text-xs uppercase tracking-widest active:scale-95 transition-all"
               >
-                {loading
-                  ? <><RefreshCw size={16} className="animate-spin" /> Consultando...</>
-                  : <>{t('saldo_consult_btn')} <ArrowRight size={16} /></>
-                }
+                Hacer Otra Recarga
               </button>
+            </div>
+          ) : (
+            <>
+              {/* Tarjeta Destino Confirmada */}
+              <div className={`p-3.5 rounded-2xl border flex items-center justify-between ${dark ? 'bg-zinc-800/60 border-zinc-700' : 'bg-zinc-50 border-zinc-200'}`}>
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-8 h-8 rounded-xl bg-[#B30000]/15 flex items-center justify-center text-[#B30000] shrink-0 font-bold text-xs">
+                    💳
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`text-[10px] font-black uppercase tracking-wider ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                      Tarjeta Destino de Recarga
+                    </p>
+                    <p className="font-mono text-xs font-black tracking-wider text-[#B30000] truncate">
+                      {cardNum || '1000-0124-9876-5432'}
+                    </p>
+                  </div>
+                </div>
+                <span className="text-[9px] font-bold text-green-500 bg-green-950/20 px-2 py-0.5 rounded-full border border-green-500/20 shrink-0">
+                  {isCardValid ? 'Válida' : 'Activa'}
+                </span>
+              </div>
+
+              {/* Montos Rápidos */}
+              <div>
+                <label className={`block text-[10px] font-black uppercase tracking-widest mb-2.5 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  1. Selecciona el Monto a Recargar
+                </label>
+                <div className="grid grid-cols-3 gap-2">
+                  {[10000, 20000, 30000, 50000, 100000].map(val => (
+                    <button
+                      key={val}
+                      onClick={() => { setRechargeAmount(val); setCustomAmount(''); }}
+                      className={`py-3 rounded-2xl border text-xs font-black transition-all active:scale-95 flex flex-col items-center justify-center ${
+                        rechargeAmount === val && !customAmount
+                          ? 'bg-[#B30000] text-white border-[#B30000] shadow-md'
+                          : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:border-zinc-500' : 'bg-zinc-50 border-zinc-200 text-zinc-800 hover:border-zinc-300'
+                      }`}
+                    >
+                      <span>${val.toLocaleString('es-CO')}</span>
+                    </button>
+                  ))}
+                  <div className="relative">
+                    <input
+                      type="number"
+                      placeholder="Otro valor"
+                      value={customAmount}
+                      onChange={e => setCustomAmount(e.target.value)}
+                      className={`w-full h-full text-center py-2 rounded-2xl border text-xs font-bold focus:outline-none focus:border-[#B30000] transition-all ${
+                        customAmount
+                          ? 'border-[#B30000] bg-[#B30000]/10 text-[#B30000] font-black'
+                          : dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-800'
+                      }`}
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {/* Medio de Pago */}
+              <div>
+                <label className={`block text-[10px] font-black uppercase tracking-widest mb-2.5 ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>
+                  2. Método de Pago Seguro
+                </label>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  {[
+                    { id: 'nequi', name: 'Nequi', icon: '🟣', sub: 'Sin costo' },
+                    { id: 'daviplata', name: 'Daviplata', icon: '🔴', sub: 'Directo' },
+                    { id: 'pse', name: 'PSE Bancos', icon: '🏦', sub: 'Débito' },
+                    { id: 'card', name: 'Tarjetas', icon: '💳', sub: 'Visa / MC' },
+                  ].map(m => (
+                    <button
+                      key={m.id}
+                      onClick={() => setPaymentMethod(m.id)}
+                      className={`p-3 rounded-2xl border text-left transition-all active:scale-95 flex flex-col justify-between ${
+                        paymentMethod === m.id
+                          ? 'border-[#B30000] bg-red-950/20 ring-2 ring-[#B30000]/30'
+                          : dark ? 'bg-zinc-800/70 border-zinc-700 text-zinc-300' : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+                      }`}
+                    >
+                      <div className="flex justify-between items-center mb-1">
+                        <span className="text-base">{m.icon}</span>
+                        {paymentMethod === m.id && <Check size={12} className="text-[#B30000]" />}
+                      </div>
+                      <div>
+                        <p className={`font-black text-xs ${dark ? 'text-white' : 'text-zinc-900'}`}>{m.name}</p>
+                        <p className="text-[8px] text-zinc-500 uppercase font-bold">{m.sub}</p>
+                      </div>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Botón de Pago */}
+              <button
+                onClick={handleExecuteRecharge}
+                disabled={isRecharging}
+                className="w-full bg-gradient-to-r from-[#B30000] to-[#8E0000] text-white py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-xl active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-2"
+              >
+                {isRecharging ? (
+                  <>
+                    <RefreshCw size={18} className="animate-spin" />
+                    <span>Procesando pago seguro...</span>
+                  </>
+                ) : (
+                  <>
+                    <Zap size={18} />
+                    <span>Recargar ${(customAmount ? parseInt(customAmount, 10) || 0 : rechargeAmount).toLocaleString('es-CO')} COP</span>
+                  </>
+                )}
+              </button>
+
+              <div className="flex items-center justify-center gap-2 text-[9px] font-bold text-zinc-500 uppercase tracking-widest">
+                <ShieldCheck size={13} className="text-[#2D8B3C]" />
+                <span>Transacción segura cifrada SSL · Metro de Bogotá S.A.</span>
+              </div>
             </>
           )}
-
-          {/* Resultado manual */}
-          {saldoResult && <SaldoResultCard result={saldoResult} dark={dark} t={t} />}
-        </>
+        </div>
       )}
 
       {/* ── PESTAÑA 2: NFC ── */}
       {activeTab === 'nfc' && (
-        <>
+        <div className={`rounded-3xl p-6 border shadow-sm text-center space-y-6 transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
           {nfcStatus === 'idle' && (
-            card(
-              <div className="flex flex-col items-center py-4">
-                {/* Animación del teléfono + tarjeta */}
-                <div className="relative w-48 h-48 flex items-center justify-center mb-6">
-                  {/* Ondas de pulso */}
-                  <div className="absolute w-32 h-32 rounded-full border-2 border-[#B30000]/30 nfc-ripple" />
-                  <div className="absolute w-32 h-32 rounded-full border-2 border-[#B30000]/20 nfc-ripple-2" />
-
-                  {/* Teléfono */}
-                  <div className={`relative w-20 h-32 rounded-[1.2rem] border-4 flex items-center justify-center shadow-xl ${dark ? 'bg-zinc-800 border-zinc-600' : 'bg-zinc-100 border-zinc-300'}`}>
-                    <div className={`w-1 h-4 rounded-full ${dark ? 'bg-zinc-600' : 'bg-zinc-300'} absolute -top-2`} />
-                    <Wifi size={28} className="text-[#B30000]" />
-                    <div className={`absolute bottom-1.5 w-8 h-1 rounded-full ${dark ? 'bg-zinc-600' : 'bg-zinc-300'}`} />
-                  </div>
-
-                  {/* Tarjeta flotante */}
-                  <div className="absolute -bottom-1 -right-2 nfc-card-float">
-                    <div className="w-14 h-9 bg-gradient-to-br from-[#B30000] to-[#2D8B3C] rounded-lg shadow-lg border-2 border-white/30 flex items-center justify-center">
-                      <div className="w-8 h-5 rounded border border-[#FFD600]/60 bg-[#FFD600]/20" />
-                    </div>
-                  </div>
+            <div className="flex flex-col items-center py-2">
+              <div className="relative w-40 h-40 flex items-center justify-center mb-4">
+                <div className="absolute w-28 h-28 rounded-full border-2 border-[#B30000]/40 nfc-ripple" />
+                <div className="absolute w-28 h-28 rounded-full border-2 border-[#B30000]/20 nfc-ripple-2" />
+                <div className={`relative w-16 h-28 rounded-2xl border-4 flex items-center justify-center shadow-xl ${dark ? 'bg-zinc-800 border-zinc-600' : 'bg-zinc-100 border-zinc-300'}`}>
+                  <Wifi size={24} className="text-[#B30000]" />
                 </div>
-
-                <p className={`text-center text-sm font-bold mb-6 leading-relaxed ${dark ? 'text-zinc-300' : 'text-zinc-700'}`}>
-                  {t('saldo_nfc_instruction')}
-                </p>
-
-                {!nfcSupported && (
-                  <p className={`text-center text-[10px] font-black uppercase tracking-widest mb-4 px-4 py-2 rounded-xl border ${dark ? 'bg-amber-950/30 border-amber-800/40 text-amber-400' : 'bg-amber-50 border-amber-200 text-amber-700'}`}>
-                    {t('saldo_nfc_unsupported')}
-                  </p>
-                )}
-
-                <button
-                  onClick={handleNFCRead}
-                  className="w-full bg-gradient-to-r from-[#B30000] to-[#8E0000] text-white py-4 rounded-2xl font-black text-sm uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2"
-                >
-                  <Wifi size={18} />
-                  {nfcSupported ? 'Activar NFC' : t('saldo_nfc_simulation')}
-                </button>
+                <div className="absolute -bottom-1 -right-1 nfc-card-float">
+                  <div className="w-12 h-8 bg-gradient-to-br from-[#B30000] to-[#2D8B3C] rounded-lg shadow-lg border border-white/40" />
+                </div>
               </div>
-            )
+              <h3 className={`font-black text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>Lector NFC Contactless</h3>
+              <p className={`text-xs mt-1 max-w-xs font-bold leading-relaxed ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                Acerca tu tarjeta física Tullave o Metro a la parte posterior de tu teléfono para sincronizar saldo al instante.
+              </p>
+              <button
+                onClick={handleNFCRead}
+                className="w-full mt-6 bg-[#B30000] text-white py-4 rounded-2xl font-black text-xs uppercase tracking-widest shadow-lg active:scale-95 transition-all flex items-center justify-center gap-2"
+              >
+                <Wifi size={16} />
+                {nfcSupported ? 'Activar Sensor NFC' : 'Simular Lectura NFC'}
+              </button>
+            </div>
           )}
 
           {nfcStatus === 'reading' && (
-            card(
-              <div className="flex flex-col items-center py-8">
-                <div className="relative w-28 h-28 flex items-center justify-center mb-5">
-                  <div className="absolute w-full h-full rounded-full border-4 border-[#B30000]/40 nfc-ripple" />
-                  <div className="absolute w-full h-full rounded-full border-4 border-[#B30000]/25 nfc-ripple-2" />
-                  <div className={`w-16 h-16 rounded-full flex items-center justify-center ${dark ? 'bg-zinc-800' : 'bg-zinc-100'}`}>
-                    <Wifi size={30} className="text-[#B30000] animate-pulse" />
+            <div className="py-8 space-y-4">
+              <div className="w-20 h-20 rounded-full bg-[#B30000]/20 flex items-center justify-center mx-auto border-2 border-[#B30000]">
+                <Wifi size={32} className="text-[#B30000] animate-pulse" />
+              </div>
+              <p className={`font-black text-base ${dark ? 'text-white' : 'text-zinc-900'}`}>Leyendo chip de tarjeta...</p>
+              <p className="text-xs text-zinc-500">Mantén la tarjeta cerca del sensor</p>
+            </div>
+          )}
+
+          {nfcStatus === 'success' && (
+            <div className="py-4 space-y-4 nfc-success-pop">
+              <div className="w-14 h-14 rounded-full bg-green-500/20 border-2 border-green-500 flex items-center justify-center mx-auto text-green-500">
+                <CheckCircle size={30} />
+              </div>
+              <h4 className={`font-black text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>¡Tarjeta Sincronizada!</h4>
+              <p className={`text-xs font-bold ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+                Saldo actual: <strong className="text-[#B30000] text-sm">${balance.toLocaleString('es-CO')} COP</strong>
+              </p>
+              <button onClick={resetNFC} className="w-full py-3 rounded-2xl border font-black text-xs uppercase tracking-widest text-zinc-400 hover:text-white">
+                Nueva Lectura
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── PESTAÑA 3: QR DIGITAL METRO ── */}
+      {activeTab === 'qr' && (
+        <div className={`rounded-3xl p-6 border shadow-sm text-center space-y-5 transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+          <div>
+            <span className="text-[9px] font-black uppercase tracking-widest text-zinc-500">Acceso Rápido a Torniquetes</span>
+            <h3 className={`font-black text-lg italic mt-0.5 ${dark ? 'text-white' : 'text-zinc-900'}`}>Boleto QR Dinámico Metro L1</h3>
+          </div>
+
+          <div className="w-56 h-56 bg-white rounded-3xl p-4 mx-auto shadow-xl border-4 border-zinc-900 flex flex-col items-center justify-center relative">
+            {/* Simulación visual de código QR */}
+            <div className="grid grid-cols-6 gap-1.5 w-full h-full p-2">
+              {Array.from({ length: 36 }).map((_, i) => (
+                <div 
+                  key={i} 
+                  className={`rounded-md ${
+                    (i % 2 === 0 && i % 3 !== 0) || i < 8 || i > 28 || i === 15 || i === 20
+                      ? 'bg-zinc-950'
+                      : 'bg-zinc-200'
+                  }`} 
+                />
+              ))}
+            </div>
+            <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+              <div className="w-10 h-10 rounded-xl bg-[#B30000] text-white flex items-center justify-center font-black text-xs shadow-md border-2 border-white">
+                🚇
+              </div>
+            </div>
+          </div>
+
+          <p className={`text-xs font-bold leading-relaxed ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
+            Presenta este código frente al lector óptico de los torniquetes en cualquiera de las 16 estaciones de la Línea 1.
+          </p>
+
+          <div className="flex justify-between items-center px-4 py-3 rounded-2xl bg-zinc-800/40 border border-zinc-700 text-xs font-bold">
+            <span className="text-zinc-400">Tarifa por Viaje:</span>
+            <span className="text-white font-black">$3.300 COP</span>
+          </div>
+        </div>
+      )}
+
+      {/* ── PESTAÑA 4: HISTORIAL DE MOVIMIENTOS ── */}
+      {activeTab === 'historial' && (
+        <div className={`rounded-3xl p-5 sm:p-6 border shadow-sm space-y-3 transition-colors ${dark ? 'bg-zinc-900 border-zinc-800' : 'bg-white border-zinc-200'}`}>
+          <div className="flex justify-between items-center mb-2">
+            <span className={`text-[10px] font-black uppercase tracking-widest ${dark ? 'text-zinc-400' : 'text-zinc-500'}`}>Últimos Viajes y Recargas</span>
+            <span className="text-[9px] font-black text-[#B30000] bg-red-950/30 px-2 py-0.5 rounded-md">Verificado</span>
+          </div>
+
+          <div className="space-y-2">
+            {history.map(item => (
+              <div
+                key={item.id}
+                className={`p-3.5 rounded-2xl border flex items-center justify-between transition-all ${
+                  dark ? 'bg-zinc-800/50 border-zinc-700/60' : 'bg-zinc-50 border-zinc-200'
+                }`}
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-10 h-10 rounded-xl bg-black/20 flex items-center justify-center text-lg flex-shrink-0">
+                    {item.icon}
+                  </div>
+                  <div className="min-w-0">
+                    <p className={`font-black text-xs truncate ${dark ? 'text-white' : 'text-zinc-900'}`}>{item.title}</p>
+                    <p className="text-[9px] text-zinc-500 font-bold">{item.date}</p>
                   </div>
                 </div>
-                <p className={`font-black text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('saldo_nfc_reading')}</p>
-                <p className={`text-xs mt-2 ${dark ? 'text-zinc-500' : 'text-zinc-400'}`}>{t('saldo_nfc_instruction')}</p>
-                <div className="flex gap-1.5 mt-5">
-                  {[0, 150, 300].map(d => (
-                    <div key={d} className="w-2.5 h-2.5 bg-[#B30000] rounded-full animate-bounce" style={{ animationDelay: `${d}ms` }} />
-                  ))}
+                <div className="text-right flex-shrink-0 ml-2">
+                  <span className={`font-black text-xs ${item.color}`}>{item.amount}</span>
                 </div>
               </div>
-            )
-          )}
-
-          {nfcStatus === 'success' && saldoResult && (
-            <>
-              {card(
-                <div className="flex flex-col items-center py-4 nfc-success-pop">
-                  <div className="w-16 h-16 bg-gradient-to-br from-[#2D8B3C] to-[#1a5c26] rounded-full flex items-center justify-center shadow-lg mb-3">
-                    <CheckCircle size={32} className="text-white" />
-                  </div>
-                  <p className={`font-black text-lg ${dark ? 'text-white' : 'text-zinc-900'}`}>{t('saldo_nfc_success')}</p>
-                </div>
-              )}
-              <SaldoResultCard result={saldoResult} dark={dark} t={t} />
-              <button onClick={resetNFC} className={`w-full py-3 rounded-2xl border font-black text-sm uppercase tracking-widest transition-all active:scale-95 ${dark ? 'bg-zinc-800 border-zinc-700 text-zinc-300 hover:text-white' : 'bg-zinc-100 border-zinc-200 text-zinc-600 hover:text-zinc-900'}`}>
-                <X size={14} className="inline mr-2" />Nueva Lectura
-              </button>
-            </>
-          )}
-        </>
-      )}
-    </div>
-  );
-}
-
-function SaldoResultCard({ result, dark, t }) {
-  return (
-    <div className={`rounded-[2rem] overflow-hidden border shadow-lg transition-colors nfc-success-pop ${dark ? 'bg-zinc-900 border-zinc-700' : 'bg-white border-zinc-200'}`}>
-      {/* Tarjeta visual */}
-      <div className="bg-gradient-to-br from-[#B30000] via-[#a00000] to-[#6B21A8] p-6 relative overflow-hidden">
-        <div className="absolute top-0 right-0 w-32 h-32 rounded-full bg-white/5 -translate-y-8 translate-x-8" />
-        <div className="absolute bottom-0 left-0 w-24 h-24 rounded-full bg-white/5 translate-y-6 -translate-x-6" />
-        <p className="text-white/70 text-[10px] font-black uppercase tracking-widest">{result.cardHolder}</p>
-        <p className="text-white font-black text-xl tracking-widest mt-1">{result.cardSuffix}</p>
-        <div className="mt-4 flex items-end justify-between">
-          <div>
-            <p className="text-white/60 text-[9px] font-black uppercase tracking-widest">{t('saldo_result_label')}</p>
-            <p className="text-white font-black text-4xl tracking-tighter mt-0.5">{result.balance}</p>
+            ))}
           </div>
-          <CreditCard size={36} className="text-white/30" />
         </div>
-      </div>
-      {/* Info adicional */}
-      <div className="p-5 space-y-3">
-        <div className={`flex items-center justify-between text-xs ${dark ? 'text-zinc-400' : 'text-zinc-600'}`}>
-          <span className="font-black uppercase tracking-widest">{t('saldo_last_trip')}</span>
-          <span className="font-bold">{result.lastTrip}</span>
-        </div>
-        <a
-          href="https://www.metrodebogota.gov.co/"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="flex items-center justify-center gap-2 w-full py-3 rounded-2xl bg-gradient-to-r from-[#2D8B3C] to-[#1a5c26] text-white font-black text-xs uppercase tracking-widest shadow-md active:scale-95 transition-all"
-        >
-          <RefreshCw size={14} />
-          {t('saldo_recharge_btn')}
-        </a>
-      </div>
+      )}
     </div>
   );
 }
